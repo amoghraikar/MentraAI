@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
 
     CORS_ORIGINS: Union[List[str], str] = ["*"]
+    CORS_ORIGIN_REGEX: Union[str, None] = None
 
     # AI LLM Provider Configuration
     AI_PROVIDER: str = "auto"  # "auto", "openai", "gemini", or "heuristic"

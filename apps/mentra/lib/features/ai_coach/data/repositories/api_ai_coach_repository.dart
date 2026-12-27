@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import '../../../../core/network/api_client.dart';
 import '../../domain/models/coach_insight.dart';
@@ -19,6 +20,13 @@ class ApiAiCoachRepository implements AiCoachRepository {
 
   static const String _defaultGeminiKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
   static const String _ollamaBaseUrl = 'http://127.0.0.1:11434';
+
+  static bool get _allowLocalOllama {
+    if (!kIsWeb) return true;
+    final host = Uri.base.host;
+    return Uri.base.scheme == 'http' &&
+        (host == 'localhost' || host == '127.0.0.1');
+  }
 
   @override
   Future<List<CoachInsightModel>> getCoachInsights() async {
@@ -133,22 +141,24 @@ class ApiAiCoachRepository implements AiCoachRepository {
       }
     } catch (_) {}
 
-    // 2. Try direct local Ollama if reachable
-    try {
-      final buffer = StringBuffer();
-      await for (final chunk in _streamDirectFromOllama(question, history: history, customSystemPrompt: customSystemPrompt)) {
-        buffer.write(chunk);
-      }
-      final out = buffer.toString().trim();
-      if (out.isNotEmpty) {
-        return ChatMessage(
-          id: 'ollama_${DateTime.now().millisecondsSinceEpoch}',
-          sender: 'coach',
-          text: out,
-          timestamp: DateTime.now(),
-        );
-      }
-    } catch (_) {}
+    // 2. Try direct local Ollama if reachable (skipped on HTTPS web deployments)
+    if (_allowLocalOllama) {
+      try {
+        final buffer = StringBuffer();
+        await for (final chunk in _streamDirectFromOllama(question, history: history, customSystemPrompt: customSystemPrompt)) {
+          buffer.write(chunk);
+        }
+        final out = buffer.toString().trim();
+        if (out.isNotEmpty) {
+          return ChatMessage(
+            id: 'ollama_${DateTime.now().millisecondsSinceEpoch}',
+            sender: 'coach',
+            text: out,
+            timestamp: DateTime.now(),
+          );
+        }
+      } catch (_) {}
+    }
 
     // 3. Try direct Cloud Gemini if key available
     final effectiveKey = (apiKey != null && apiKey.isNotEmpty) ? apiKey : (geminiApiKey ?? _defaultGeminiKey);
@@ -285,16 +295,18 @@ class ApiAiCoachRepository implements AiCoachRepository {
     if (receivedAnyChunk) return;
 
     // --- TIER 2: DIRECT LOCAL OLLAMA STREAMING (PORT 11434) ---
-    try {
-      await for (final chunk in _streamDirectFromOllama(
-        question,
-        history: history,
-        customSystemPrompt: customSystemPrompt,
-      )) {
-        receivedAnyChunk = true;
-        yield chunk;
-      }
-    } catch (_) {}
+    if (_allowLocalOllama) {
+      try {
+        await for (final chunk in _streamDirectFromOllama(
+          question,
+          history: history,
+          customSystemPrompt: customSystemPrompt,
+        )) {
+          receivedAnyChunk = true;
+          yield chunk;
+        }
+      } catch (_) {}
+    }
 
     if (receivedAnyChunk) return;
 
@@ -476,21 +488,23 @@ class ApiAiCoachRepository implements AiCoachRepository {
       }
     } catch (_) {}
 
-    // 2. Check direct Ollama runtime
-    try {
-      final client = http.Client();
-      final res = await client.get(Uri.parse('$_ollamaBaseUrl/api/tags')).timeout(const Duration(milliseconds: 1200));
-      client.close();
-      if (res.statusCode == 200) {
-        return {
-          'state': 'READY',
-          'model': 'Qwen2.5-1.5B (Ollama Direct)',
-          'status_message': 'Connected directly to Local Ollama Neural Engine',
-          'is_ready': true,
-          'engine_type': 'ollama_direct',
-        };
-      }
-    } catch (_) {}
+    // 2. Check direct Ollama runtime (skipped on HTTPS web deployments)
+    if (_allowLocalOllama) {
+      try {
+        final client = http.Client();
+        final res = await client.get(Uri.parse('$_ollamaBaseUrl/api/tags')).timeout(const Duration(milliseconds: 1200));
+        client.close();
+        if (res.statusCode == 200) {
+          return {
+            'state': 'READY',
+            'model': 'Qwen2.5-1.5B (Ollama Direct)',
+            'status_message': 'Connected directly to Local Ollama Neural Engine',
+            'is_ready': true,
+            'engine_type': 'ollama_direct',
+          };
+        }
+      } catch (_) {}
+    }
 
     // 3. Check Gemini API key
     final effectiveKey = geminiApiKey ?? _defaultGeminiKey;

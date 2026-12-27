@@ -1,0 +1,39 @@
+# Python backend & CV engine (not deployed to Vercel static hosting)
+backend/
+cv-engine/
+infrastructure/
+scripts/
+docs/
+*.pt
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Flutter non-web platforms & local build caches
+apps/mentra/android/
+apps/mentra/ios/
+apps/mentra/macos/
+apps/mentra/windows/
+apps/mentra/test/
+apps/mentra/.dart_tool/
+apps/mentra/.flutter-plugins*
+apps/mentra/.pub-cache/
+
+# Keep prebuilt web output for fast static deploys
+!apps/mentra/build/web/
+apps/mentra/build/*
+!apps/mentra/build/web
+
+# Local env & OS files
+.env
+.env.local
+.env.*.local
+.DS_Store
+.git/

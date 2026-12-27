@@ -95,6 +95,21 @@ Mentra is structured as a modular, hardened monorepo:
 
 ---
 
+## Deploying to Vercel
+
+The Flutter web client is configured for one-click deployment on Vercel via [`vercel.json`](vercel.json) and [`vercel_build.sh`](vercel_build.sh).
+
+1. Import this repository in Vercel (leave **Root Directory** at the repo root).
+2. Vercel deploys the prebuilt static bundle from `apps/mentra/build/web` automatically, or rebuilds from source with `vercel_build.sh` if `MENTRA_API_URL` / `GEMINI_API_KEY` are configured.
+3. Optional Vercel environment variables:
+   - `MENTRA_API_URL`: HTTPS URL of a separately hosted FastAPI backend (for example, Railway, Render, or Fly.io). When unset on HTTPS deployments, the web client skips localhost calls and runs seamlessly in client-only mode with on-device canvas CV tracking and the built-in academic AI engine.
+   - `GEMINI_API_KEY`: Optional Google AI Studio key for direct HTTPS Gemini streaming from the web client.
+4. If hosting the FastAPI backend separately, set `CORS_ORIGIN_REGEX=https://.*\.vercel\.app` (or explicit `CORS_ORIGINS`) on the backend.
+
+> **Note:** The Python FastAPI backend (MediaPipe, OpenCV, YOLOv8, and Ollama) cannot run inside Vercel Serverless Functions due to bundle size, local model runtime, and persistent storage requirements. Deploy it locally (`./start.sh`) or on a container host if you need server-side CV/RAG/LLM inference.
+
+---
+
 ## One-Click Bulletproof Startup
 
 Launch the entire ecosystem (Local Neural LLM, SQLite/Postgres DB, FastAPI Backend with MediaPipe CV, and Flutter Web/Desktop client) with a single command:

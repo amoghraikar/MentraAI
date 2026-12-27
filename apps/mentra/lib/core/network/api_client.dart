@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -24,12 +25,33 @@ class ApiClient {
     http.Client? httpClient,
     this.tokenProvider,
     this.timeout = const Duration(seconds: 120),
-  })  : baseUrl = baseUrl ??
-            const String.fromEnvironment(
-              'MENTRA_API_URL',
-              defaultValue: 'http://127.0.0.1:8000',
-            ),
+  })  : baseUrl = baseUrl ?? resolveDefaultBaseUrl(),
         _httpClient = httpClient ?? http.Client();
+
+  static const String _configuredApiUrl = String.fromEnvironment(
+    'MENTRA_API_URL',
+    defaultValue: '',
+  );
+
+  static String resolveDefaultBaseUrl() {
+    if (_configuredApiUrl.isNotEmpty) {
+      return _configuredApiUrl.endsWith('/')
+          ? _configuredApiUrl.substring(0, _configuredApiUrl.length - 1)
+          : _configuredApiUrl;
+    }
+    if (kIsWeb) {
+      final host = Uri.base.host;
+      if (Uri.base.scheme == 'http' &&
+          (host == 'localhost' || host == '127.0.0.1')) {
+        return 'http://127.0.0.1:8000';
+      }
+      // On HTTPS deployments (e.g. Vercel) without MENTRA_API_URL configured,
+      // skip requests to localhost to avoid mixed-content errors and let
+      // repositories fall back immediately to offline/client-only mode.
+      return '';
+    }
+    return 'http://127.0.0.1:8000';
+  }
 
   final String baseUrl;
   final http.Client _httpClient;
@@ -119,6 +141,12 @@ class ApiClient {
     Map<String, dynamic>? body,
     String? token,
   }) async* {
+    if (baseUrl.isEmpty) {
+      throw const ApiException(
+        statusCode: 503,
+        message: 'Could not connect to Mentra server. Running in offline mode.',
+      );
+    }
     final effectiveToken = await _resolveToken(token);
     final uri = _buildUri(path);
     final request = http.Request('POST', uri);
@@ -140,6 +168,12 @@ class ApiClient {
   }
 
   Future<dynamic> _sendRequest(Future<http.Response> Function() requestFn) async {
+    if (baseUrl.isEmpty) {
+      throw const ApiException(
+        statusCode: 503,
+        message: 'Could not connect to Mentra server. Running in offline mode.',
+      );
+    }
     try {
       final response = await requestFn().timeout(timeout);
       return _handleResponse(response);

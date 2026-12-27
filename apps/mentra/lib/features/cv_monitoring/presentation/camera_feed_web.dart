@@ -9,11 +9,23 @@ import '../domain/models/monitoring_models.dart';
 
 /// Helper for executing CV backend API calls from web client with local fallback.
 class CameraFeedWebHelper {
+  static const String _configuredApiUrl = String.fromEnvironment(
+    'MENTRA_API_URL',
+    defaultValue: '',
+  );
+
   static String get baseUrl {
+    if (_configuredApiUrl.isNotEmpty) {
+      final clean = _configuredApiUrl.endsWith('/')
+          ? _configuredApiUrl.substring(0, _configuredApiUrl.length - 1)
+          : _configuredApiUrl;
+      return '$clean/api/v1/cv';
+    }
     try {
       final isHttps = html.window.location.protocol == 'https:';
       if (isHttps) {
-        // Under HTTPS (e.g. Netlify), mixed-content policy blocks HTTP localhost.
+        // Under HTTPS (e.g. Vercel / Netlify) without MENTRA_API_URL,
+        // mixed-content policy blocks HTTP localhost.
         // Pure client-side computer vision operates autonomously.
         return '';
       }
@@ -22,12 +34,14 @@ class CameraFeedWebHelper {
         if (host == 'localhost' || host == '127.0.0.1') {
           return 'http://127.0.0.1:8000/api/v1/cv';
         }
+        return '';
       }
     } catch (_) {}
-    return 'http://127.0.0.1:8000/api/v1/cv';
+    return '';
   }
 
   static Future<bool> startCalibration() async {
+    if (baseUrl.isEmpty) return true;
     try {
       final res = await html.HttpRequest.request(
         '$baseUrl/calibrate/start',
@@ -41,16 +55,18 @@ class CameraFeedWebHelper {
   }
 
   static Future<CVBaseline?> finishCalibration() async {
-    try {
-      final res = await html.HttpRequest.request(
-        '$baseUrl/calibrate/finish',
-        method: 'POST',
-      );
-      if (res.status == 200 && res.responseText != null) {
-        final data = jsonDecode(res.responseText!) as Map<String, dynamic>;
-        return CVBaseline.fromJson(data);
-      }
-    } catch (_) {}
+    if (baseUrl.isNotEmpty) {
+      try {
+        final res = await html.HttpRequest.request(
+          '$baseUrl/calibrate/finish',
+          method: 'POST',
+        );
+        if (res.status == 200 && res.responseText != null) {
+          final data = jsonDecode(res.responseText!) as Map<String, dynamic>;
+          return CVBaseline.fromJson(data);
+        }
+      } catch (_) {}
+    }
 
     // On-device local calibrated baseline fallback
     return CVBaseline(
@@ -69,18 +85,21 @@ class CameraFeedWebHelper {
   }
 
   static Future<void> pauseMonitoring() async {
+    if (baseUrl.isEmpty) return;
     try {
       await html.HttpRequest.request('$baseUrl/pause', method: 'POST');
     } catch (_) {}
   }
 
   static Future<void> resumeMonitoring() async {
+    if (baseUrl.isEmpty) return;
     try {
       await html.HttpRequest.request('$baseUrl/resume', method: 'POST');
     } catch (_) {}
   }
 
   static Future<void> resetSession() async {
+    if (baseUrl.isEmpty) return;
     try {
       await html.HttpRequest.request('$baseUrl/reset', method: 'POST');
     } catch (_) {}
