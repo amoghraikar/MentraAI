@@ -2,9 +2,35 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "if [ -f apps/mentra/build/web/index.html ] && [ -z \"$MENTRA_API_URL\" ] && [ -z \"$GEMINI_API_KEY\" ]; then echo 'Deploying prebuilt web release'; else bash ./vercel_build.sh; fi",
+  "buildCommand": "if [ -f apps/mentra/build/web/index.html ] && [ -z \"$MENTRA_API_URL\" ]; then echo 'Deploying prebuilt web release'; else bash ./vercel_build.sh; fi",
   "outputDirectory": "apps/mentra/build/web",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 30,
+      "excludeFiles": "{apps/**,cv-engine/**,docs/**,infrastructure/**,scripts/**,backend/tests/**,backend/.venv/**,backend/data/**,*.pt,*.db,*.log}"
+    }
+  },
   "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/docs",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/redoc",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "/api/index.py"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"

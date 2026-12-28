@@ -8,13 +8,6 @@ enum AppRoute {
     activeIcon: Icons.home_rounded,
     group: NavGroup.workspace,
   ),
-  study(
-    path: '/study',
-    label: 'Study',
-    icon: Icons.auto_stories_outlined,
-    activeIcon: Icons.auto_stories_rounded,
-    group: NavGroup.workspace,
-  ),
   subjects(
     path: '/subjects',
     label: 'Subjects',

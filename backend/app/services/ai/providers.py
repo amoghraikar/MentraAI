@@ -192,7 +192,7 @@ class GeminiProvider(BaseAiProvider):
 
     def __init__(self, api_key: str, model: Optional[str] = None):
         self.api_key = api_key
-        self.model = model or "gemini-1.5-flash"
+        self.model = model or os.getenv("GEMINI_MODEL") or "gemini-flash-lite-latest"
 
     async def generate_text(
         self,

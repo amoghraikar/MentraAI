@@ -1,9 +1,15 @@
-# Python backend & CV engine (not deployed to Vercel static hosting)
-backend/
+# Heavy / non-Vercel directories & local artifacts
 cv-engine/
 infrastructure/
 scripts/
 docs/
+backend/.venv/
+backend/tests/
+backend/backend/
+backend/data/
+backend/scratch/
+backend/alembic/
+backend/Dockerfile
 *.pt
 *.db
 *.db-journal

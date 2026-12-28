@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:http/http.dart' as http;
 import '../../../../core/network/api_client.dart';
 import '../../domain/models/coach_insight.dart';
@@ -290,7 +290,9 @@ class ApiAiCoachRepository implements AiCoachRepository {
           }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Mentra AI] Tier 1 backend stream failed, falling back: $e');
+    }
 
     if (receivedAnyChunk) return;
 
@@ -305,7 +307,9 @@ class ApiAiCoachRepository implements AiCoachRepository {
           receivedAnyChunk = true;
           yield chunk;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Mentra AI] Tier 2 Ollama direct stream failed, falling back: $e');
+      }
     }
 
     if (receivedAnyChunk) return;
@@ -322,7 +326,9 @@ class ApiAiCoachRepository implements AiCoachRepository {
           receivedAnyChunk = true;
           yield chunk;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[Mentra AI] Tier 3 Gemini stream failed, falling back: $e');
+      }
     }
 
     if (receivedAnyChunk) return;
@@ -372,7 +378,7 @@ class ApiAiCoachRepository implements AiCoachRepository {
           'stream': true,
         });
 
-      final streamedResponse = await client.send(request).timeout(const Duration(seconds: 4));
+      final streamedResponse = await client.send(request).timeout(const Duration(seconds: 15));
       if (streamedResponse.statusCode != 200) {
         throw Exception('Ollama returned status ${streamedResponse.statusCode}');
       }

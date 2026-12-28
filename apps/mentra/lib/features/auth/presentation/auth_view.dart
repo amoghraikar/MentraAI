@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -118,7 +119,7 @@ class _AuthViewState extends State<AuthView> {
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF0F0EF),
+                        color: isDark ? AppColors.darkCanvas : const Color(0xFFF0F0EF),
                         borderRadius: AppRadius.borderMd,
                       ),
                       child: Row(
@@ -135,7 +136,7 @@ class _AuthViewState extends State<AuthView> {
                                 padding: const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
                                   color: _isRegisterMode
-                                      ? (isDark ? const Color(0xFF2C2C2C) : Colors.white)
+                                      ? (isDark ? AppColors.darkElevated : Colors.white)
                                       : Colors.transparent,
                                   borderRadius: AppRadius.borderSm,
                                   boxShadow: _isRegisterMode
@@ -174,7 +175,7 @@ class _AuthViewState extends State<AuthView> {
                                 padding: const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
                                   color: !_isRegisterMode
-                                      ? (isDark ? const Color(0xFF2C2C2C) : Colors.white)
+                                      ? (isDark ? AppColors.darkElevated : Colors.white)
                                       : Colors.transparent,
                                   borderRadius: AppRadius.borderSm,
                                   boxShadow: !_isRegisterMode
@@ -313,12 +314,42 @@ class _AuthViewState extends State<AuthView> {
                         if (value == null || value.isEmpty) {
                           return 'Please enter your password';
                         }
-                        if (value.length < 6) {
+                        if (_isRegisterMode) {
+                          if (value.length < 10) {
+                            return 'Password must be at least 10 characters';
+                          }
+                          final missing = <String>[];
+                          if (!RegExp(r'[A-Z]').hasMatch(value)) {
+                            missing.add('an uppercase letter');
+                          }
+                          if (!RegExp(r'[a-z]').hasMatch(value)) {
+                            missing.add('a lowercase letter');
+                          }
+                          if (!RegExp(r'[0-9]').hasMatch(value)) {
+                            missing.add('a number');
+                          }
+                          if (!RegExp(r'[^A-Za-z0-9]').hasMatch(value)) {
+                            missing.add('a symbol');
+                          }
+                          if (missing.isNotEmpty) {
+                            return 'Password must include ${missing.join(', ')}.';
+                          }
+                        } else if (value.length < 6) {
                           return 'Password must be at least 6 characters';
                         }
                         return null;
                       },
                     ),
+                    if (_isRegisterMode) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Use 10+ characters with uppercase, lowercase, a number, and a symbol.',
+                        style: AppTypography.bodySmall.copyWith(
+                          fontSize: 11,
+                          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ],
 
                     const SizedBox(height: AppSpacing.xl),
 
@@ -340,10 +371,7 @@ class _AuthViewState extends State<AuthView> {
                       fullWidth: true,
                       onPressed: () {
                         auth.clearError();
-                        auth.login(
-                          email: 'student@mentra.ai',
-                          password: 'Password123!',
-                        );
+                        auth.enterGuestMode();
                       },
                     ),
 
@@ -432,7 +460,7 @@ class _AuthViewState extends State<AuthView> {
         prefixIcon: Icon(prefixIcon, size: 18, color: theme.colorScheme.onSurfaceVariant),
         suffixIcon: suffixIcon,
         filled: true,
-        fillColor: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF9F9F8),
+        fillColor: isDark ? AppColors.darkCanvas : const Color(0xFFF9F9F8),
         contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: AppRadius.borderSm,

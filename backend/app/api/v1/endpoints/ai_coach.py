@@ -56,6 +56,11 @@ async def stream_coach_answer(
     return StreamingResponse(
         ai_coach_service.stream_chat(db=db, user_id=current_user.id, request=request),
         media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

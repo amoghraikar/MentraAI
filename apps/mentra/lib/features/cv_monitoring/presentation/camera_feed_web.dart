@@ -2,7 +2,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:html' as html;
-import 'dart:math';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/material.dart';
 import '../domain/models/monitoring_models.dart';
@@ -104,6 +105,98 @@ class CameraFeedWebHelper {
       await html.HttpRequest.request('$baseUrl/reset', method: 'POST');
     } catch (_) {}
   }
+
+  static String? _distractionAlarmUrl;
+  static String? _urgentAlarmUrl;
+
+  static String _buildAlarmWavUrl({required bool isUrgent}) {
+    const sampleRate = 22050;
+    final notes = isUrgent
+        ? [
+            (freq: 523.25, dur: 0.18, gap: 0.06, vol: 0.70),
+            (freq: 783.99, dur: 0.24, gap: 0.16, vol: 0.78),
+            (freq: 523.25, dur: 0.18, gap: 0.06, vol: 0.70),
+            (freq: 783.99, dur: 0.24, gap: 0.16, vol: 0.78),
+            (freq: 523.25, dur: 0.18, gap: 0.06, vol: 0.70),
+            (freq: 783.99, dur: 0.24, gap: 0.00, vol: 0.78),
+          ]
+        : [
+            (freq: 659.25, dur: 0.14, gap: 0.05, vol: 0.55),
+            (freq: 830.61, dur: 0.14, gap: 0.05, vol: 0.60),
+            (freq: 880.00, dur: 0.18, gap: 0.22, vol: 0.65),
+            (freq: 659.25, dur: 0.14, gap: 0.05, vol: 0.55),
+            (freq: 830.61, dur: 0.14, gap: 0.05, vol: 0.60),
+            (freq: 880.00, dur: 0.18, gap: 0.00, vol: 0.65),
+          ];
+
+    int totalSamples = 0;
+    for (final n in notes) {
+      totalSamples += (sampleRate * (n.dur + n.gap)).round();
+    }
+
+    final dataSize = totalSamples * 2;
+    final bytes = ByteData(44 + dataSize);
+
+    // RIFF WAV header (mono, 16-bit PCM)
+    const riff = [0x52, 0x49, 0x46, 0x46];
+    const wave = [0x57, 0x41, 0x56, 0x45];
+    const fmt = [0x66, 0x6D, 0x74, 0x20];
+    const dataTag = [0x64, 0x61, 0x74, 0x61];
+    for (int i = 0; i < 4; i++) {
+      bytes.setUint8(i, riff[i]);
+      bytes.setUint8(8 + i, wave[i]);
+      bytes.setUint8(12 + i, fmt[i]);
+      bytes.setUint8(36 + i, dataTag[i]);
+    }
+    bytes.setUint32(4, 36 + dataSize, Endian.little);
+    bytes.setUint32(16, 16, Endian.little);
+    bytes.setUint16(20, 1, Endian.little);
+    bytes.setUint16(22, 1, Endian.little);
+    bytes.setUint32(24, sampleRate, Endian.little);
+    bytes.setUint32(28, sampleRate * 2, Endian.little);
+    bytes.setUint16(32, 2, Endian.little);
+    bytes.setUint16(34, 16, Endian.little);
+    bytes.setUint32(40, dataSize, Endian.little);
+
+    int offset = 44;
+    final attackSamples = (sampleRate * 0.012).round();
+    final releaseSamples = (sampleRate * 0.030).round();
+    for (final n in notes) {
+      final toneSamples = (sampleRate * n.dur).round();
+      final gapSamples = (sampleRate * n.gap).round();
+      final amp = 32767.0 * n.vol / 1.15;
+      for (int i = 0; i < toneSamples; i++) {
+        double env = 1.0;
+        if (i < attackSamples) {
+          env = i / attackSamples;
+        } else if (i >= toneSamples - releaseSamples) {
+          env = (toneSamples - i) / releaseSamples;
+        }
+        final t = i / sampleRate;
+        final w = math.sin(2 * math.pi * n.freq * t) +
+            0.15 * math.sin(4 * math.pi * n.freq * t);
+        final sample = (amp * env * w).round().clamp(-32768, 32767);
+        bytes.setInt16(offset, sample, Endian.little);
+        offset += 2;
+      }
+      offset += gapSamples * 2;
+    }
+
+    final blob = html.Blob([bytes.buffer.asUint8List()], 'audio/wav');
+    return html.Url.createObjectUrlFromBlob(blob);
+  }
+
+  /// Plays a gentle repeating alarm chime in the browser (~1.34s–1.76s)
+  /// so deployed web users (Vercel) hear alerts even without the local Python CV engine.
+  static void playAlertAlarm({bool isUrgent = false}) {
+    try {
+      final url = isUrgent
+          ? (_urgentAlarmUrl ??= _buildAlarmWavUrl(isUrgent: true))
+          : (_distractionAlarmUrl ??= _buildAlarmWavUrl(isUrgent: false));
+      final audio = html.AudioElement(url)..volume = isUrgent ? 0.85 : 0.7;
+      audio.play().catchError((_) {});
+    } catch (_) {}
+  }
 }
 
 /// Web implementation of live camera feed using HTML5 VideoElement, getUserMedia,
@@ -180,14 +273,47 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
     super.initState();
     _elementId = 'mentra-webcam-${widget.viewId}-${DateTime.now().millisecondsSinceEpoch}';
     _offscreenCanvas = html.CanvasElement(width: 320, height: 240);
-    _canvasCtx = _offscreenCanvas!.context2D;
+    _canvasCtx = _offscreenCanvas!.getContext('2d', {'willReadFrequently': true})
+        as html.CanvasRenderingContext2D?;
     _initWebcam();
+  }
+
+  /// Sends an XHR with an explicit timeout and aborts it on timeout/error
+  /// so frame processing can never hang indefinitely.
+  Future<html.HttpRequest> _timedRequest(
+    String url, {
+    required String method,
+    String? sendData,
+    Map<String, String>? headers,
+    int timeoutMs = 4000,
+  }) {
+    final completer = Completer<html.HttpRequest>();
+    final xhr = html.HttpRequest()
+      ..open(method, url)
+      ..timeout = timeoutMs;
+    headers?.forEach(xhr.setRequestHeader);
+    xhr.onLoad.listen((_) {
+      if (!completer.isCompleted) completer.complete(xhr);
+    });
+    xhr.onError.listen((_) {
+      if (!completer.isCompleted) completer.completeError('Network error for $url');
+    });
+    xhr.onTimeout.listen((_) {
+      xhr.abort();
+      if (!completer.isCompleted) completer.completeError('Request timeout for $url');
+    });
+    xhr.onAbort.listen((_) {
+      if (!completer.isCompleted) completer.completeError('Request aborted for $url');
+    });
+    xhr.send(sendData);
+    return completer.future;
   }
 
   void _initWebcam() {
     _videoElement = html.VideoElement()
       ..autoplay = true
       ..muted = true
+      ..setAttribute('playsinline', 'true')
       ..style.width = '100%'
       ..style.height = '100%'
       ..style.objectFit = 'cover'
@@ -210,110 +336,55 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
           _startRealTimeCvPipeline();
         }
       }).catchError((error) {
+        debugPrint('[Mentra CV] Camera permission or hardware error: $error');
         if (mounted) {
-          _startAutonomousSimulationLoop();
+          _emitCameraErrorLoop('Camera access denied or unavailable.');
         }
       });
     } else {
-      _startAutonomousSimulationLoop();
+      _emitCameraErrorLoop('Browser camera API (getUserMedia) is unavailable.');
     }
   }
 
-  void _startAutonomousSimulationLoop() {
+  void _emitCameraErrorLoop(String message) {
     _cvProcessingTimer?.cancel();
     _backendHealthProbeTimer?.cancel();
-    _lastClientFrameTime = DateTime.now().millisecondsSinceEpoch;
-    _lastLocalFrameTimestamp = _lastClientFrameTime;
 
-    _cvProcessingTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+    void emitError() {
       if (!mounted) return;
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final elapsedSec = (now - _lastLocalFrameTimestamp) / 1000.0;
-      _lastLocalFrameTimestamp = now;
-
-      // Natural micro-variations for sitting posture
-      final yawDev = (sin(now / 1800.0) * 3.5);
-      final pitchDev = (cos(now / 2200.0) * 2.2);
-      final isBlink = ((now % 4000) < 140);
-      final realEar = isBlink ? 0.14 : 0.31;
-
-      if (elapsedSec > 0 && elapsedSec < 1.0) {
-        _localFocusedDuration += elapsedSec;
-      }
-
-      // Smooth simulated box
-      const targetMinX = 0.28;
-      const targetMinY = 0.22;
-      const targetMaxX = 0.72;
-      const targetMaxY = 0.76;
-
-      const alpha = 0.35;
-      _smoothMinX = _smoothMinX * (1 - alpha) + targetMinX * alpha;
-      _smoothMinY = _smoothMinY * (1 - alpha) + targetMinY * alpha;
-      _smoothMaxX = _smoothMaxX * (1 - alpha) + targetMaxX * alpha;
-      _smoothMaxY = _smoothMaxY * (1 - alpha) + targetMaxY * alpha;
-
-      final boxW = _smoothMaxX - _smoothMinX;
-      final boxH = _smoothMaxY - _smoothMinY;
-      final List<Offset> landmarks = [
-        Offset(_smoothMinX + boxW * 0.32, _smoothMinY + boxH * 0.35),
-        Offset(_smoothMinX + boxW * 0.68, _smoothMinY + boxH * 0.35),
-        Offset(_smoothMinX + boxW * 0.50, _smoothMinY + boxH * 0.52),
-        Offset(_smoothMinX + boxW * 0.50, _smoothMinY + boxH * 0.74),
-        Offset(_smoothMinX + boxW * 0.12, _smoothMinY + boxH * 0.45),
-        Offset(_smoothMinX + boxW * 0.88, _smoothMinY + boxH * 0.45),
-      ];
-
-      // Local calibration
-      if (widget.isCalibrating) {
-        if (_localCalibrationStartMs == 0) {
-          _localCalibrationStartMs = now;
-        }
-        final calibElapsed = (now - _localCalibrationStartMs) / 3000.0;
-        final progress = calibElapsed.clamp(0.0, 1.0);
-        final isComplete = progress >= 1.0;
-        widget.onCalibrationProgress?.call(
-          progress,
-          'GOOD',
-          isComplete ? 'Posture baseline locked.' : 'Calibrating posture on-device...',
-        );
-      } else {
-        _localCalibrationStartMs = 0;
-      }
-
       final telemetry = RealTimeCvTelemetry(
-        isFaceDetected: true,
-        confidence: 0.98,
-        box: Rect.fromLTRB(_smoothMinX, _smoothMinY, _smoothMaxX, _smoothMaxY),
-        landmarks: landmarks,
-        yaw: yawDev,
-        pitch: pitchDev,
+        isFaceDetected: false,
+        confidence: 0.0,
+        box: Rect.zero,
+        landmarks: const [],
+        yaw: 0.0,
+        pitch: 0.0,
         roll: 0.0,
-        yawDeviation: yawDev,
-        pitchDeviation: pitchDev,
+        yawDeviation: 0.0,
+        pitchDeviation: 0.0,
         rollDeviation: 0.0,
-        attentionScore: 0.96,
-        ear: realEar,
-        leftEar: realEar,
-        rightEar: realEar,
+        attentionScore: 0.0,
+        ear: 0.0,
+        leftEar: 0.0,
+        rightEar: 0.0,
         phoneDetected: false,
         phoneConfidence: 0.0,
-        phoneAvailable: true,
-        orientation: 'FORWARD',
-        focusState: 'FOCUSED',
-        confidenceLevel: 'HIGH',
-        cameraQuality: const CameraQualityInfo(
-          status: 'GOOD',
-          faceVisible: true,
-          faceSizeRatio: 0.28,
-          brightness: 120.0,
-          landmarkQuality: 1.0,
-          userMessage: 'Autonomous on-device focus tracking active (zero cloud upload).',
+        phoneAvailable: false,
+        orientation: 'UNKNOWN',
+        focusState: 'CAMERA_ERROR',
+        confidenceLevel: 'UNKNOWN',
+        cameraQuality: CameraQualityInfo(
+          status: 'UNAVAILABLE',
+          faceVisible: false,
+          faceSizeRatio: 0.0,
+          brightness: 0.0,
+          landmarkQuality: 0.0,
+          userMessage: message,
         ),
-        fps: 6,
-        latencyMs: 16.0,
-        statusMessage: 'ON-DEVICE FOCUS ACTIVE',
-        baselineActive: true,
+        fps: 0,
+        latencyMs: 0.0,
+        statusMessage: 'CAMERA UNAVAILABLE',
+        baselineActive: false,
         focusedDuration: _localFocusedDuration,
         lookingAwayDuration: 0.0,
         eyesClosedDuration: 0.0,
@@ -322,11 +393,13 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
         faceNotDetectedDuration: 0.0,
         unknownDuration: 0.0,
         distractionCount: 0,
-        focusScore: 95,
+        focusScore: null,
       );
-
       widget.onTelemetry?.call(telemetry);
-    });
+    }
+
+    emitError();
+    _cvProcessingTimer = Timer.periodic(const Duration(seconds: 2), (_) => emitError());
   }
 
   void _startRealTimeCvPipeline() {
@@ -345,14 +418,17 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
     _scheduleNextFrame(100);
   }
 
-  void _scheduleNextFrame([int delayMs = 160]) {
+  void _scheduleNextFrame([int delayMs = 140]) {
     _cvProcessingTimer?.cancel();
     if (!mounted) return;
     _cvProcessingTimer = Timer(Duration(milliseconds: delayMs), () async {
+      final t0 = DateTime.now().millisecondsSinceEpoch;
       await _processLiveCameraFrame();
+      final elapsed = DateTime.now().millisecondsSinceEpoch - t0;
       if (mounted) {
-        // Adaptive frame rate: 5-6 FPS keeps UI fluid with zero CPU contention
-        _scheduleNextFrame(_isBackendOnline ? 160 : 140);
+        // Adaptive pacing: keep smooth ~7 FPS on fast frames without queueing
+        final nextDelay = (_isBackendOnline ? 140 : 120) - elapsed;
+        _scheduleNextFrame(nextDelay < 40 ? 40 : nextDelay);
       }
     });
   }
@@ -366,21 +442,29 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
       return;
     }
     try {
-      final req = await html.HttpRequest.request(
+      final req = await _timedRequest(
         '$url/status',
         method: 'GET',
-        requestHeaders: {'Accept': 'application/json'},
+        headers: {'Accept': 'application/json'},
+        timeoutMs: 2500,
       );
       if (req.status == 200 && mounted) {
-        if (!_isBackendOnline) {
+        final data = jsonDecode(req.responseText ?? '{}') as Map<String, dynamic>;
+        final ready = data['engine_ready'] == true;
+        if (ready && !_isBackendOnline) {
           setState(() {
             _isBackendOnline = true;
             _consecutiveErrors = 0;
           });
+        } else if (!ready && _isBackendOnline) {
+          debugPrint('[Mentra CV] Backend reachable but CV engine not ready: ${data['last_error']}');
+          setState(() => _isBackendOnline = false);
         }
         return;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[Mentra CV] Health probe failed: $e');
+    }
     if (mounted && _isBackendOnline) {
       setState(() {
         _isBackendOnline = false;
@@ -421,11 +505,12 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
             'image_base64': dataUrl,
             'timestamp': now / 1000.0,
           });
-          final calibResponse = await html.HttpRequest.request(
+          final calibResponse = await _timedRequest(
             _calibrateFrameEndpoint,
             method: 'POST',
             sendData: calibPayload,
-            requestHeaders: {'Content-Type': 'application/json'},
+            headers: {'Content-Type': 'application/json'},
+            timeoutMs: 2500,
           );
           if (calibResponse.status == 200 && mounted) {
             final calibData = jsonDecode(calibResponse.responseText ?? '{}') as Map<String, dynamic>;
@@ -442,11 +527,12 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
           'timestamp': now / 1000.0,
         });
 
-        final response = await html.HttpRequest.request(
+        final response = await _timedRequest(
           _cvEndpoint,
           method: 'POST',
           sendData: requestPayload,
-          requestHeaders: {'Content-Type': 'application/json'},
+          headers: {'Content-Type': 'application/json'},
+          timeoutMs: 4000,
         );
 
         if (response.status == 200 && mounted) {
@@ -623,12 +709,13 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
 
       // If backend was not reached or returned an error, seamlessly run local in-browser engine
       _processWithLocalEngine(now, startTime);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[Mentra CV] Frame request failed (consecutive=${_consecutiveErrors + 1}): $e');
       _consecutiveErrors++;
       if (_consecutiveErrors >= 2) {
         _isBackendOnline = false;
       }
-      // Seamlessly execute local in-browser engine fallback — NEVER show offline error!
+      // Seamlessly execute local in-browser fallback (clearly labeled in UI)
       final now = DateTime.now().millisecondsSinceEpoch;
       _processWithLocalEngine(now, startTime);
     } finally {
@@ -722,23 +809,19 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
           // Real pitch deviation calculated from vertical tilt
           realPitchDev = (centroidY - 0.45) * 55.0; // in degrees
 
-          // Eye-aspect ratio & blink simulation
-          final isBlinking = ((now % 4000) < 150);
-          realEar = isBlinking ? 0.14 : 0.31;
+          // Browser fallback cannot measure eye-aspect ratio reliably
+          realEar = 0.0;
 
-          // Determine real focus state from head pose
+          // Determine focus state from coarse head centroid offset
           if (realYawDev.abs() > 18.0) {
             focusState = 'LOOKING_AWAY';
-            statusMsg = 'LOOKING AWAY (YAW DEV ${realYawDev > 0 ? '+' : ''}${realYawDev.toInt()}°)';
+            statusMsg = 'LOCAL CV • LOOKING AWAY (${realYawDev > 0 ? '+' : ''}${realYawDev.toInt()}°)';
           } else if (realPitchDev > 16.0) {
             focusState = 'LOOKING_DOWN';
-            statusMsg = 'LOOKING DOWN (PITCH DEV +${realPitchDev.toInt()}°)';
-          } else if (isBlinking) {
-            focusState = 'FOCUSED';
-            statusMsg = 'ON-DEVICE FOCUS ACTIVE';
+            statusMsg = 'LOCAL CV • LOOKING DOWN (+${realPitchDev.toInt()}°)';
           } else {
             focusState = 'FOCUSED';
-            statusMsg = 'FOCUSED ON MATERIAL';
+            statusMsg = 'LOCAL CV FALLBACK (NO PHONE/EAR)';
           }
         } else {
           facePresent = false;
@@ -832,12 +915,12 @@ class _WebCameraPlayerState extends State<_WebCameraPlayer> {
       phoneAvailable: false,
       orientation: realYawDev.abs() > 18 ? 'SIDEWAYS' : 'FORWARD',
       focusState: focusState,
-      confidenceLevel: 'HIGH',
+      confidenceLevel: 'LOW',
       cameraQuality: qualityInfo,
       fps: _clientFps > 0 ? _clientFps : 6,
       latencyMs: latencyMs,
       statusMessage: statusMsg,
-      baselineActive: true,
+      baselineActive: false,
       focusedDuration: _localFocusedDuration,
       lookingAwayDuration: focusState == 'LOOKING_AWAY' ? 1.0 : 0.0,
       eyesClosedDuration: 0.0,

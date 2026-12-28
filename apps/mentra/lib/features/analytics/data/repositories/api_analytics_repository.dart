@@ -16,23 +16,26 @@ class ApiAnalyticsRepository implements AnalyticsRepository {
     AnalyticsTimeRange timeRange = AnalyticsTimeRange.sevenDays,
   }) async {
     try {
+      final tzHours = DateTime.now().timeZoneOffset.inMinutes / 60.0;
       final response = await apiClient.get(
         '/api/v1/analytics/overview',
-        queryParams: {'range': timeRange.apiValue},
+        queryParams: {
+          'range': timeRange.apiValue,
+          'timezone_offset': tzHours.toString(),
+        },
       );
 
+      // Always return the real live backend response — even when empty (0 sessions)
+      // so demo/mock numbers are never substituted for real user state.
       if (response is Map<String, dynamic>) {
-        final model = AnalyticsOverviewModel.fromJson(response);
-        if (model.hasData) {
-          return model;
-        }
+        return AnalyticsOverviewModel.fromJson(response);
       }
 
-      if (response is List<dynamic> && response.isNotEmpty) {
+      if (response is List<dynamic>) {
         return _deriveFromSessionsList(response, timeRange);
       }
     } catch (_) {
-      // Fall through to fallback
+      // Fall through only when the API request itself fails
     }
 
     if (fallbackRepository != null) {

@@ -23,7 +23,7 @@ class MentraAiAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         color: isGenerating
             ? (isDark ? const Color(0xFF1B382E) : AppColors.primarySoft)
-            : (isDark ? const Color(0xFF232321) : const Color(0xFFF2F2F0)),
+            : (isDark ? AppColors.darkSurface : const Color(0xFFF2F2F0)),
         borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(
           color: isGenerating

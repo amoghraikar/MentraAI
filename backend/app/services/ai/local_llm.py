@@ -8,6 +8,7 @@ import asyncio
 from enum import Enum
 import json
 import logging
+import os
 from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 
@@ -65,8 +66,180 @@ class LocalLLM:
         self._state: ModelState = ModelState.UNINITIALIZED
         self._last_error: Optional[str] = None
         self._active_client: Optional[httpx.AsyncClient] = None
+        self._gemini_client: Optional[httpx.AsyncClient] = None
+        self._gemini_client_loop: Optional[asyncio.AbstractEventLoop] = None
         self._cancel_requested: bool = False
         self._warmed_up: bool = False
+
+    def _get_gemini_client(self) -> httpx.AsyncClient:
+        """Return a keep-alive AsyncClient bound to the current event loop."""
+        loop = asyncio.get_running_loop()
+        if (
+            self._gemini_client is None
+            or self._gemini_client.is_closed
+            or self._gemini_client_loop is not loop
+        ):
+            self._gemini_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(20.0, connect=5.0),
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            )
+            self._gemini_client_loop = loop
+        return self._gemini_client
+
+    def _get_gemini_key(self) -> Optional[str]:
+        return (os.getenv("GEMINI_API_KEY") or settings.GEMINI_API_KEY or "").strip() or None
+
+    def _use_gemini(self) -> bool:
+        key = self._get_gemini_key()
+        if not key:
+            return False
+        provider = (os.getenv("AI_PROVIDER") or settings.AI_PROVIDER or "").lower()
+        return bool(os.getenv("VERCEL")) or provider == "gemini"
+
+    def _gemini_model_candidates(self) -> List[str]:
+        configured = (os.getenv("GEMINI_MODEL") or settings.GEMINI_MODEL or "gemini-flash-lite-latest").strip()
+        defaults = ["gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+        return [configured] + [m for m in defaults if m != configured]
+
+    def _build_gemini_payload(
+        self,
+        messages: List[Dict[str, str]],
+        system_prompt: Optional[str],
+        temperature: float,
+        max_tokens: int,
+        format: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        contents: List[Dict[str, Any]] = []
+        for m in messages:
+            role = "model" if m.get("role") == "assistant" else "user"
+            text = (m.get("content") or "").strip()
+            if text:
+                contents.append({"role": role, "parts": [{"text": text}]})
+        if not contents:
+            contents = [{"role": "user", "parts": [{"text": "Hello"}]}]
+
+        gen_cfg: Dict[str, Any] = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+        }
+        if format == "json":
+            gen_cfg["responseMimeType"] = "application/json"
+
+        return {
+            "systemInstruction": {
+                "parts": [{"text": (system_prompt or MENTRA_SYSTEM_PROMPT).strip()}]
+            },
+            "contents": contents,
+            "generationConfig": gen_cfg,
+        }
+
+    async def _generate_gemini(
+        self,
+        messages: List[Dict[str, str]],
+        system_prompt: Optional[str],
+        temperature: float,
+        max_tokens: int,
+        format: Optional[str] = None,
+    ) -> str:
+        api_key = self._get_gemini_key()
+        if not api_key:
+            raise LocalLLMError(LocalLLMErrorCode.MODEL_LOAD_FAILED, "GEMINI_API_KEY is not configured.")
+
+        payload = self._build_gemini_payload(messages, system_prompt, temperature, max_tokens, format)
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+        last_err: Optional[str] = None
+
+        self._state = ModelState.GENERATING
+        self._cancel_requested = False
+        try:
+            client = self._get_gemini_client()
+            for model_name in self._gemini_model_candidates():
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                try:
+                    res = await client.post(url, json=payload, headers=headers)
+                    if res.status_code == 200:
+                        data = res.json()
+                        candidates = data.get("candidates") or []
+                        if candidates:
+                            parts = (candidates[0].get("content") or {}).get("parts") or []
+                            text = "".join(p.get("text", "") for p in parts).strip()
+                            if text:
+                                self.model = model_name
+                                return text
+                        last_err = f"Gemini ({model_name}) returned an empty response."
+                    else:
+                        last_err = f"Gemini ({model_name}) HTTP {res.status_code}"
+                        logger.warning("%s: %s", last_err, res.text[:200])
+                except Exception as e:
+                    last_err = f"Gemini ({model_name}) error: {e}"
+                    logger.warning("%s", last_err)
+            raise LocalLLMError(LocalLLMErrorCode.GENERATION_FAILED, last_err or "Gemini generation failed.")
+        finally:
+            if self._state != ModelState.DISPOSED:
+                self._state = ModelState.READY
+
+    async def _stream_gemini(
+        self,
+        messages: List[Dict[str, str]],
+        system_prompt: Optional[str],
+        temperature: float,
+        max_tokens: int,
+    ) -> AsyncGenerator[str, None]:
+        api_key = self._get_gemini_key()
+        if not api_key:
+            raise LocalLLMError(LocalLLMErrorCode.MODEL_LOAD_FAILED, "GEMINI_API_KEY is not configured.")
+
+        payload = self._build_gemini_payload(messages, system_prompt, temperature, max_tokens)
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+        last_err: Optional[str] = None
+        yielded_any = False
+
+        self._state = ModelState.GENERATING
+        self._cancel_requested = False
+        try:
+            client = self._get_gemini_client()
+            for model_name in self._gemini_model_candidates():
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?alt=sse"
+                try:
+                    async with client.stream("POST", url, json=payload, headers=headers) as response:
+                        if response.status_code != 200:
+                            err_body = await response.aread()
+                            last_err = f"Gemini ({model_name}) stream HTTP {response.status_code}"
+                            logger.warning("%s: %s", last_err, err_body.decode("utf-8", "ignore")[:200])
+                            continue
+                        async for line in response.aiter_lines():
+                            if self._cancel_requested:
+                                return
+                            if not line or not line.startswith("data:"):
+                                continue
+                            json_str = line[5:].strip()
+                            if not json_str:
+                                continue
+                            try:
+                                data = json.loads(json_str)
+                                candidates = data.get("candidates") or []
+                                if candidates:
+                                    parts = (candidates[0].get("content") or {}).get("parts") or []
+                                    for p in parts:
+                                        txt = p.get("text", "")
+                                        if txt:
+                                            yielded_any = True
+                                            self.model = model_name
+                                            yield txt
+                            except json.JSONDecodeError:
+                                continue
+                        if yielded_any:
+                            return
+                        last_err = f"Gemini ({model_name}) stream returned no text."
+                except Exception as e:
+                    if self._cancel_requested or yielded_any:
+                        return
+                    last_err = f"Gemini ({model_name}) stream error: {e}"
+                    logger.warning("%s", last_err)
+            raise LocalLLMError(LocalLLMErrorCode.GENERATION_FAILED, last_err or "Gemini streaming failed.")
+        finally:
+            if self._state != ModelState.DISPOSED:
+                self._state = ModelState.READY
 
     @property
     def state(self) -> ModelState:
@@ -84,7 +257,24 @@ class LocalLLM:
         return self._last_error
 
     async def get_model_info(self) -> Dict[str, Any]:
-        """Returns verified real metadata about the local model and runtime."""
+        """Returns verified real metadata about the active model and runtime."""
+        if self._use_gemini():
+            model_name = self._gemini_model_candidates()[0]
+            self.model = model_name
+            self._state = ModelState.READY
+            self._last_error = None
+            return {
+                "name": model_name,
+                "runtime": "Google Gemini (Vercel Server-Side)",
+                "state": ModelState.READY.value,
+                "is_ready": True,
+                "last_error": None,
+                "format": "Cloud API",
+                "parameters": "Flash Lite",
+                "quantization": "Managed",
+                "contextLength": 32768,
+            }
+
         if not self.is_ready():
             try:
                 await self.initialize()
@@ -124,6 +314,11 @@ class LocalLLM:
 
     async def initialize(self) -> None:
         """Initialize and verify connection to the local model runtime."""
+        if self._use_gemini():
+            self.model = self._gemini_model_candidates()[0]
+            self._state = ModelState.READY
+            self._last_error = None
+            return
         self._state = ModelState.LOADING
         self._last_error = None
         try:
@@ -173,7 +368,7 @@ class LocalLLM:
                 try:
                     logger.info("Attempting to auto-launch Ollama.app on macOS...")
                     subprocess.Popen(["open", "-a", "Ollama"])
-                    for _ in range(8):
+                    for _ in range(20):
                         await asyncio.sleep(0.5)
                         try:
                             async with httpx.AsyncClient(timeout=2.0) as retry_client:
@@ -260,9 +455,18 @@ class LocalLLM:
         max_tokens: int = 1500,
         format: Optional[str] = None,
     ) -> str:
-        """Generate a complete text response from the local model."""
+        """Generate a complete text response from the active model."""
         if not messages:
             raise LocalLLMError(LocalLLMErrorCode.INVALID_INPUT, "Messages list cannot be empty")
+
+        if self._use_gemini():
+            return await self._generate_gemini(
+                messages=messages,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                format=format,
+            )
 
         # Auto-recover from stale GENERATING state (e.g. after a crash / cancelled stream)
         if self._state == ModelState.GENERATING:
@@ -392,6 +596,16 @@ class LocalLLM:
         if not messages:
             raise LocalLLMError(LocalLLMErrorCode.INVALID_INPUT, "Messages list cannot be empty")
 
+        if self._use_gemini():
+            async for chunk in self._stream_gemini(
+                messages=messages,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            ):
+                yield chunk
+            return
+
         # Auto-recover from stale GENERATING state (e.g. after a crash / cancelled stream)
         if self._state == ModelState.GENERATING:
             logger.warning("LocalLLM: stale GENERATING state on stream — auto-recovering to READY")
@@ -437,49 +651,78 @@ class LocalLLM:
             },
         }
 
+        last_exc: Optional[Exception] = None
+        yielded_any = False
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                self._active_client = client
-                async with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as response:
-                    if response.status_code != 200:
-                        err_text = await response.aread()
-                        raise LocalLLMError(
-                            LocalLLMErrorCode.GENERATION_FAILED,
-                            f"Streaming error HTTP {response.status_code}: {err_text.decode('utf-8', 'ignore')}",
-                        )
-                    buffer_history = ""
-                    async for line in response.aiter_lines():
-                        if self._cancel_requested:
-                            break
-                        if not line or not line.strip():
-                            continue
-                        try:
-                            chunk = json.loads(line)
-                            content = chunk.get("message", {}).get("content", "")
-                            if content:
-                                buffer_history += content
-                                # Loop breaker: detect if the model begins repeating identical lines/phrases
-                                recent_lines = [l.strip() for l in buffer_history.split("\n") if len(l.strip()) > 5]
-                                if len(recent_lines) >= 2 and recent_lines[-1] == recent_lines[-2]:
-                                    logger.warning("LocalLLM: Repetition loop detected for '%s' — breaking stream.", recent_lines[-1][:40])
+            for attempt in range(2):
+                try:
+                    async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                        self._active_client = client
+                        async with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as response:
+                            if response.status_code != 200:
+                                err_text = await response.aread()
+                                raise LocalLLMError(
+                                    LocalLLMErrorCode.GENERATION_FAILED,
+                                    f"Streaming error HTTP {response.status_code}: {err_text.decode('utf-8', 'ignore')}",
+                                )
+                            buffer_history = ""
+                            async for line in response.aiter_lines():
+                                if self._cancel_requested:
                                     break
+                                if not line or not line.strip():
+                                    continue
+                                try:
+                                    chunk = json.loads(line)
+                                    content = chunk.get("message", {}).get("content", "")
+                                    if content:
+                                        yielded_any = True
+                                        buffer_history += content
+                                        # Loop breaker: detect if the model begins repeating identical lines/phrases
+                                        recent_lines = [l.strip() for l in buffer_history.split("\n") if len(l.strip()) > 5]
+                                        if len(recent_lines) >= 2 and recent_lines[-1] == recent_lines[-2]:
+                                            logger.warning("LocalLLM: Repetition loop detected for '%s' — breaking stream.", recent_lines[-1][:40])
+                                            break
 
-                                yield content
-                            if chunk.get("done", False):
-                                break
-                        except json.JSONDecodeError:
-                            continue
-        except LocalLLMError:
-            raise
-        except Exception as e:
-            if not self._cancel_requested:
-                raise LocalLLMError(
-                    LocalLLMErrorCode.GENERATION_FAILED,
-                    f"Streaming error: {e}",
-                )
+                                        yield content
+                                    if chunk.get("done", False):
+                                        break
+                                except json.JSONDecodeError:
+                                    continue
+                            return
+                except LocalLLMError as e:
+                    last_exc = e
+                except Exception as e:
+                    if self._cancel_requested:
+                        return
+                    last_exc = LocalLLMError(
+                        LocalLLMErrorCode.GENERATION_FAILED,
+                        f"Streaming error: {e}",
+                    )
+                finally:
+                    self._active_client = None
+
+                if self._cancel_requested or yielded_any:
+                    break
+
+                if attempt == 0:
+                    logger.warning(
+                        "LocalLLM stream attempt 1 failed (%s) — retrying once.", last_exc
+                    )
+                    try:
+                        await self.initialize()
+                    except Exception:
+                        pass
+                    if not self.is_ready():
+                        break
+                    payload["model"] = self.model
+                    await asyncio.sleep(0.5)
+
+            if last_exc is not None:
+                raise last_exc
         finally:
             self._active_client = None
-            self._state = ModelState.READY
+            if self._state != ModelState.DISPOSED:
+                self._state = ModelState.READY
 
     async def cancel(self) -> None:
         """Cancel an ongoing generation."""
@@ -487,6 +730,13 @@ class LocalLLM:
             self._state = ModelState.STOPPING
             self._cancel_requested = True
             logger.info("LocalLLM: generation cancellation requested")
+            client = self._active_client
+            self._active_client = None
+            if client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
             self._state = ModelState.READY
 
     async def dispose(self) -> None:

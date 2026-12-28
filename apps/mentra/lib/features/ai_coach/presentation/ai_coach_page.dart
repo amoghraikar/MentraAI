@@ -620,7 +620,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
                     ),
                   ),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  backgroundColor: isDark ? const Color(0xFF232321) : const Color(0xFFF7F7F5),
+                  backgroundColor: isDark ? AppColors.darkSurface : const Color(0xFFF7F7F5),
                   side: BorderSide(
                     color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                   ),
@@ -695,7 +695,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 10),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF232321) : const Color(0xFFEFEFEA),
+              color: isDark ? AppColors.darkSurface : const Color(0xFFEFEFEA),
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(10),
                 topRight: const Radius.circular(4),
@@ -834,7 +834,7 @@ class _AiCoachPageState extends State<AiCoachPage> {
                 },
                 child: Container(
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF232321) : const Color(0xFFFFFFFF),
+                    color: isDark ? AppColors.darkSurface : const Color(0xFFFFFFFF),
                     borderRadius: AppRadius.borderMd,
                     border: Border.all(
                       color: isDark ? AppColors.darkBorder : AppColors.lightBorder,

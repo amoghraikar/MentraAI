@@ -51,15 +51,15 @@ class _MentraButtonState extends State<MentraButton> {
     switch (widget.variant) {
       case MentraButtonVariant.primary:
         backgroundColor = _isHovered
-            ? (isDark ? const Color(0xFF52A385) : AppColors.primaryHover)
+            ? (isDark ? AppColors.primaryDarkHover : AppColors.primaryHover)
             : (isDark ? AppColors.primaryDark : AppColors.primary);
-        foregroundColor = isDark ? const Color(0xFF142420) : Colors.white;
+        foregroundColor = Colors.white;
         border = null;
         break;
       case MentraButtonVariant.secondary:
         backgroundColor = _isHovered
-            ? (isDark ? const Color(0xFF292927) : const Color(0xFFEFEFEA))
-            : (isDark ? const Color(0xFF232321) : const Color(0xFFFFFFFF));
+            ? (isDark ? AppColors.darkElevated : const Color(0xFFEFEFEA))
+            : (isDark ? AppColors.darkSurface : const Color(0xFFFFFFFF));
         foregroundColor = theme.colorScheme.onSurface;
         border = Border.all(
           color: _isHovered
@@ -70,7 +70,7 @@ class _MentraButtonState extends State<MentraButton> {
         break;
       case MentraButtonVariant.outline:
         backgroundColor = _isHovered
-            ? (isDark ? const Color(0xFF292927) : const Color(0xFFF7F7F5))
+            ? (isDark ? AppColors.darkElevated : const Color(0xFFF7F7F5))
             : Colors.transparent;
         foregroundColor = theme.colorScheme.onSurface;
         border = Border.all(

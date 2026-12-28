@@ -49,6 +49,7 @@ class _CameraPreviewViewState extends State<CameraPreviewView>
 
   // Active dismissible alert
   String? _dismissedAlertId;
+  DateTime? _lastWebAlarmAt;
 
   @override
   void initState() {
@@ -117,6 +118,17 @@ class _CameraPreviewViewState extends State<CameraPreviewView>
       );
 
       widget.onObservation?.call(obs);
+
+      // In browser-only fallback mode, play a gentle Web Audio alarm (cooldown: 6s)
+      if (newTelemetry.confidenceLevel == 'LOW' && obs.isDistractionDetected) {
+        final last = _lastWebAlarmAt;
+        if (last == null || now.difference(last).inSeconds >= 6) {
+          _lastWebAlarmAt = now;
+          platform_camera.CameraFeedWebHelper.playAlertAlarm(
+            isUrgent: isPhone || newTelemetry.focusState == 'POSSIBLE_DROWSINESS',
+          );
+        }
+      }
     }
   }
 
@@ -524,6 +536,14 @@ class _CameraPreviewViewState extends State<CameraPreviewView>
       return 'Eyes on the screen.';
     } else if (state == 'LOOKING_DOWN') {
       return 'Head tilted down. Keep eyes on study material.';
+    } else if (state == 'CAMERA_ERROR') {
+      return _telemetry.cameraQuality.userMessage.isNotEmpty
+          ? _telemetry.cameraQuality.userMessage
+          : 'Camera unavailable — check browser camera permissions.';
+    } else if (state == 'ENGINE_UNAVAILABLE') {
+      return _telemetry.cameraQuality.userMessage.isNotEmpty
+          ? _telemetry.cameraQuality.userMessage
+          : 'CV backend engine unavailable — restart backend.';
     } else if (state == 'FACE_NOT_DETECTED') {
       return "Make sure you're visible to the camera.";
     }
@@ -543,10 +563,21 @@ class _CameraPreviewViewState extends State<CameraPreviewView>
       bg = Colors.red.shade700;
       border = Colors.red.shade800;
       label = 'PHONE DETECTED';
+    } else if (state == 'CAMERA_ERROR') {
+      bg = Colors.red.shade700;
+      border = Colors.red.shade800;
+      label = 'CAMERA ERROR';
+    } else if (state == 'ENGINE_UNAVAILABLE') {
+      bg = Colors.orange.shade700;
+      border = Colors.orange.shade800;
+      label = 'CV ENGINE OFFLINE';
     } else if (state == 'FOCUSED') {
-      bg = const Color(0xFF2EA043);
-      border = const Color(0xFF238636);
-      label = 'FOCUSED • ${_telemetry.fps} FPS';
+      final isFallback = _telemetry.confidenceLevel == 'LOW';
+      bg = isFallback ? Colors.amber.shade700 : const Color(0xFF2EA043);
+      border = isFallback ? Colors.amber.shade800 : const Color(0xFF238636);
+      label = isFallback
+          ? 'LOCAL CV • ${_telemetry.fps} FPS'
+          : 'FOCUSED • ${_telemetry.fps} FPS';
     } else if (state == 'LOOKING_AWAY' || state == 'LOOKING_DOWN') {
       bg = Colors.amber.shade700;
       border = Colors.amber.shade800;
@@ -600,23 +631,24 @@ class _CameraPreviewViewState extends State<CameraPreviewView>
   }
 
   Widget _buildQualityChip() {
-    if (_telemetry.focusState == 'BACKEND_OFFLINE') {
+    if (_telemetry.focusState == 'BACKEND_OFFLINE' ||
+        _telemetry.confidenceLevel == 'LOW') {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.85),
           borderRadius: AppRadius.borderSm,
-          border: Border.all(color: const Color(0xFF2EA043).withValues(alpha: 0.8)),
+          border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.8)),
         ),
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.shield_rounded, size: 10, color: Color(0xFF2EA043)),
+            Icon(Icons.warning_amber_rounded, size: 10, color: Colors.amberAccent),
             SizedBox(width: 4),
             Text(
-              'ON-DEVICE ENGINE',
+              'BACKEND OFFLINE • LOCAL CV',
               style: TextStyle(
-                color: Color(0xFF2EA043),
+                color: Colors.amberAccent,
                 fontSize: 8.5,
                 fontWeight: FontWeight.w700,
               ),

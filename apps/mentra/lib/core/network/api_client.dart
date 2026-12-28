@@ -45,9 +45,11 @@ class ApiClient {
           (host == 'localhost' || host == '127.0.0.1')) {
         return 'http://127.0.0.1:8000';
       }
-      // On HTTPS deployments (e.g. Vercel) without MENTRA_API_URL configured,
-      // skip requests to localhost to avoid mixed-content errors and let
-      // repositories fall back immediately to offline/client-only mode.
+      // On HTTPS deployments (e.g. Vercel), use the same-origin serverless API
+      // mounted at /api/v1/* unless MENTRA_API_URL overrides it.
+      if (Uri.base.scheme == 'https' && host.isNotEmpty) {
+        return Uri.base.origin;
+      }
       return '';
     }
     return 'http://127.0.0.1:8000';
@@ -245,7 +247,7 @@ class ApiClient {
         } else if (detail is List && detail.isNotEmpty) {
           final firstError = detail.first;
           if (firstError is Map && firstError.containsKey('msg')) {
-            message = firstError['msg'].toString();
+            message = _formatValidationMessage(firstError);
           }
         }
       } else if (decodedBody.containsKey('message')) {
@@ -258,5 +260,33 @@ class ApiClient {
       message: message,
       details: decodedBody,
     );
+  }
+
+  String _formatValidationMessage(Map<dynamic, dynamic> err) {
+    String msg = err['msg']?.toString() ?? 'Invalid input.';
+    if (msg.startsWith('Value error, ')) {
+      msg = msg.substring('Value error, '.length);
+    }
+
+    final loc = err['loc'];
+    String field = '';
+    if (loc is List && loc.isNotEmpty && loc.last != 'body') {
+      final raw = loc.last.toString().replaceAll('_', ' ');
+      if (raw.isNotEmpty) {
+        field = raw[0].toUpperCase() + raw.substring(1);
+      }
+    }
+
+    if (field.isNotEmpty && msg.startsWith('String should have ')) {
+      msg = '$field must have ${msg.substring('String should have '.length)}';
+      if (!msg.endsWith('.')) msg = '$msg.';
+    } else if (field.isNotEmpty && msg.startsWith('String ')) {
+      msg = '$field ${msg.substring('String '.length)}';
+      if (!msg.endsWith('.')) msg = '$msg.';
+    } else if (msg == 'Field required' && field.isNotEmpty) {
+      msg = '$field is required.';
+    }
+
+    return msg;
   }
 }

@@ -254,11 +254,11 @@ class _MentraSidebarState extends State<MentraSidebar> {
                 onTap: () => authCtrl.logout(),
                 child: CircleAvatar(
                   radius: 14,
-                  backgroundColor: isDark ? const Color(0xFF2D4036) : AppColors.primarySoft,
+                  backgroundColor: isDark ? AppColors.primarySubtleDark : AppColors.primarySoft,
                   child: Text(
                     initials.isNotEmpty ? initials : 'M',
-                    style: const TextStyle(
-                      color: AppColors.primary,
+                    style: TextStyle(
+                      color: isDark ? AppColors.primaryDark : AppColors.primary,
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                     ),
@@ -274,7 +274,7 @@ class _MentraSidebarState extends State<MentraSidebar> {
         margin: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF232321) : const Color(0xFFFFFFFF),
+          color: isDark ? AppColors.darkSurface : const Color(0xFFFFFFFF),
           borderRadius: AppRadius.borderSm,
           border: Border.all(
             color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
@@ -284,11 +284,11 @@ class _MentraSidebarState extends State<MentraSidebar> {
           children: [
             CircleAvatar(
               radius: 13,
-              backgroundColor: isDark ? const Color(0xFF2D4036) : AppColors.primarySoft,
+              backgroundColor: isDark ? AppColors.primarySubtleDark : AppColors.primarySoft,
               child: Text(
                 initials.isNotEmpty ? initials : 'M',
-                style: const TextStyle(
-                  color: AppColors.primary,
+                style: TextStyle(
+                  color: isDark ? AppColors.primaryDark : AppColors.primary,
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
                 ),
@@ -366,9 +366,9 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
     final isDark = theme.brightness == Brightness.dark;
 
     final Color bgColor = widget.isActive
-        ? (isDark ? const Color(0xFF262624) : AppColors.primarySoft.withValues(alpha: 0.6))
+        ? (isDark ? AppColors.primarySubtleDark : AppColors.primarySoft.withValues(alpha: 0.6))
         : (_isHovered
-            ? (isDark ? const Color(0xFF232321) : const Color(0xFFEFEFEA))
+            ? (isDark ? AppColors.darkElevated : const Color(0xFFEFEFEA))
             : Colors.transparent);
 
     final Color fgColor = widget.isActive

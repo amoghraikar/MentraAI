@@ -62,27 +62,26 @@ class AnalyticsService:
         prior_end_dt = start_dt - timedelta(microseconds=1)
         prior_start_dt = prior_end_dt - timedelta(days=num_days)
 
-        # 2. Query Study Sessions for Current and Prior Periods
-        current_sessions: List[StudySession] = (
+        # 2. Single range query covering both prior and current periods
+        combined_sessions: List[StudySession] = (
             db.query(StudySession)
             .filter(
                 StudySession.user_id == user_id,
-                StudySession.started_at >= start_dt,
+                StudySession.started_at >= prior_start_dt,
                 StudySession.started_at <= end_dt,
             )
             .order_by(StudySession.started_at.asc())
             .all()
         )
-
-        prior_sessions: List[StudySession] = (
-            db.query(StudySession)
-            .filter(
-                StudySession.user_id == user_id,
-                StudySession.started_at >= prior_start_dt,
-                StudySession.started_at <= prior_end_dt,
-            )
-            .all()
-        )
+        start_cmp = start_dt.replace(tzinfo=None)
+        current_sessions: List[StudySession] = []
+        prior_sessions: List[StudySession] = []
+        for s in combined_sessions:
+            s_dt = s.started_at.replace(tzinfo=None) if s.started_at.tzinfo else s.started_at
+            if s_dt >= start_cmp:
+                current_sessions.append(s)
+            else:
+                prior_sessions.append(s)
 
         # 3. Calculate Core Aggregates
         total_sessions_count = len(current_sessions)
@@ -189,18 +188,18 @@ class AnalyticsService:
             ),
         ]
 
-        # 6. Subject Time Allocation & Distribution
-        user_subjects: List[Subject] = (
-            db.query(Subject)
+        # 6. Subject Time Allocation & Distribution (select only needed columns)
+        user_subjects = (
+            db.query(Subject.id, Subject.title, Subject.color_hex)
             .filter(Subject.user_id == user_id)
             .all()
         )
         subject_minutes_map: Dict[str, Dict[str, any]] = {}
-        for subj in user_subjects:
-            subject_minutes_map[subj.id] = {
-                "subject_id": subj.id,
-                "subject_title": subj.title,
-                "color_hex": subj.color_hex or "#2E5E4E",
+        for subj_id, subj_title, subj_color in user_subjects:
+            subject_minutes_map[subj_id] = {
+                "subject_id": subj_id,
+                "subject_title": subj_title,
+                "color_hex": subj_color or "#2E5E4E",
                 "total_minutes": 0,
                 "sessions_count": 0,
             }
@@ -228,14 +227,14 @@ class AnalyticsService:
 
         subject_distribution.sort(key=lambda x: x.total_minutes, reverse=True)
 
-        # 7. Goal Performance
-        user_goals: List[Goal] = (
-            db.query(Goal)
+        # 7. Goal Performance (lightweight scalar column query)
+        user_goals = (
+            db.query(Goal.is_completed)
             .filter(Goal.user_id == user_id)
             .all()
         )
         total_goals = len(user_goals)
-        completed_goals = sum(1 for g in user_goals if g.is_completed)
+        completed_goals = sum(1 for (done,) in user_goals if done)
         active_goals = total_goals - completed_goals
         goal_completion_pct = round((completed_goals / total_goals) * 100) if total_goals > 0 else 0
 

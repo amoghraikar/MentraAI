@@ -31,9 +31,8 @@ class WorkspaceTopBar extends StatelessWidget {
     switch (currentRoute) {
       case AppRoute.home:
         return 'Home';
-      case AppRoute.study:
       case AppRoute.subjects:
-        return 'Study Workspace';
+        return 'Subjects';
       case AppRoute.notes:
         return 'Notes & Documents';
       case AppRoute.goals:
@@ -227,10 +226,10 @@ class WorkspaceTopBar extends StatelessWidget {
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF2D4036) : AppColors.primarySoft,
+                            color: isDark ? AppColors.primarySubtleDark : AppColors.primarySoft,
                             borderRadius: AppRadius.borderSm,
                             border: Border.all(
-                              color: isDark ? const Color(0xFF3F5A4D) : const Color(0xFFBCD8CC),
+                              color: isDark ? AppColors.primaryBorderDark : const Color(0xFFC5DFF8),
                               width: 1,
                             ),
                           ),

@@ -145,7 +145,7 @@ class _StudySetupDialogState extends State<StudySetupDialog> {
           title: subTitle,
           code: '$code-101',
           description: 'Coursework workspace for $subTitle',
-          colorHex: '#2E5E4E',
+          colorHex: '#2383E2',
         );
 
         final finalTopTitle = topTitle.isNotEmpty ? topTitle : 'Core Concepts';

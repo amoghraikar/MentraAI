@@ -36,7 +36,6 @@ import '../../features/subjects/presentation/subjects_page.dart';
 import '../../features/subjects/presentation/topic_view_page.dart';
 import '../../features/goals/data/repositories/mock_goal_repository.dart';
 import '../../features/notes/data/repositories/mock_note_repository.dart';
-import '../../features/analytics/data/repositories/mock_analytics_repository.dart';
 import '../../features/study_session/data/repositories/mock_session_repository.dart';
 import '../../features/subjects/data/repositories/mock_subject_repository.dart';
 import '../widgets/command_palette_dialog.dart';
@@ -102,7 +101,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     _sessionRepo = widget.sessionRepository ??
         ApiSessionRepository(apiClient: apiClient, fallbackRepository: MockSessionRepository());
     _analyticsRepo = widget.analyticsRepository ??
-        ApiAnalyticsRepository(apiClient: apiClient, fallbackRepository: MockAnalyticsRepository());
+        ApiAnalyticsRepository(apiClient: apiClient);
     _aiCoachRepo = widget.aiCoachRepository ?? ApiAiCoachRepository(apiClient: apiClient);
 
     _sessionController = SessionController(sessionRepository: _sessionRepo);
@@ -133,13 +132,13 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
   }
 
   List<String>? _getBreadcrumbs(AppRoute route) {
-    if (route == AppRoute.subjects || route == AppRoute.study) {
+    if (route == AppRoute.subjects) {
       if (_selectedTopic != null && _selectedSubject != null) {
-        return ['Study', _selectedSubject!.title, _selectedTopic!.title];
+        return ['Subjects', _selectedSubject!.title, _selectedTopic!.title];
       } else if (_selectedSubject != null) {
-        return ['Study', _selectedSubject!.title];
+        return ['Subjects', _selectedSubject!.title];
       }
-      return ['Study', 'Subjects'];
+      return ['Subjects'];
     }
     return null;
   }
@@ -245,15 +244,14 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
   Widget _buildCurrentWorkspace(AppRoute route) {
     Widget content;
 
-    // Reset sub-navigation when switching primary tabs away from subjects/study
+    // Reset sub-navigation when switching primary tabs away from subjects
     if (route != AppRoute.subjects &&
-        route != AppRoute.study &&
         (_selectedSubject != null || _selectedTopic != null)) {
       _selectedSubject = null;
       _selectedTopic = null;
     }
 
-    if (route == AppRoute.subjects || route == AppRoute.study) {
+    if (route == AppRoute.subjects) {
       if (_selectedTopic != null && _selectedSubject != null) {
         content = TopicViewPage(
           subject: _selectedSubject!,
@@ -304,6 +302,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
         case AppRoute.analytics:
           content = AnalyticsPage(
             analyticsRepository: _analyticsRepo,
+            sessionController: _sessionController,
           );
           break;
         case AppRoute.focus:
@@ -322,7 +321,6 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
           content = const SettingsPage();
           break;
         case AppRoute.subjects:
-        case AppRoute.study:
           content = const SizedBox.shrink();
           break;
       }

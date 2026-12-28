@@ -233,53 +233,51 @@ class CvService:
             self._ensure_engine(force=True)
 
     def _build_default_frame_result(
-        self, timestamp: float, busy: bool = False
+        self,
+        timestamp: float,
+        busy: bool = False,
+        error_message: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Synthesize a safe, normalized frame result when the engine is busy, warming up, or recovering."""
-        if self._last_result is not None:
+        """Return an honest, normalized result when the engine is busy or unavailable."""
+        if busy and self._last_result is not None:
             res = dict(self._last_result)
-            res["busy"] = busy
+            res["busy"] = True
             res["timestamp"] = timestamp
             return res
+
+        reason = error_message or self._last_error or "Computer vision engine unavailable."
         return {
             "timestamp": timestamp,
-            "face_detected": True,
-            "face_confidence": 0.95,
-            "bounding_box": {"x": 0.25, "y": 0.18, "width": 0.50, "height": 0.58},
-            "landmarks": [
-                [0.38, 0.38],
-                [0.62, 0.38],
-                [0.50, 0.50],
-                [0.50, 0.65],
-                [0.26, 0.42],
-                [0.74, 0.42],
-            ],
+            "face_detected": False,
+            "face_confidence": 0.0,
+            "bounding_box": None,
+            "landmarks": [],
             "yaw": 0.0,
             "pitch": 0.0,
             "roll": 0.0,
             "yaw_deviation": 0.0,
             "pitch_deviation": 0.0,
             "roll_deviation": 0.0,
-            "orientation": "FORWARD",
-            "ear": 0.30,
-            "left_ear": 0.30,
-            "right_ear": 0.30,
+            "orientation": "UNKNOWN",
+            "ear": 0.0,
+            "left_ear": 0.0,
+            "right_ear": 0.0,
             "eyes_closed": False,
-            "eye_state": "OPEN",
+            "eye_state": "UNKNOWN",
             "is_drowsy": False,
             "phone_detected": False,
             "phone_confidence": 0.0,
             "phone_bounding_box": None,
             "phone_available": self._phone_detection_enabled,
-            "focus_state": "FOCUSED",
-            "confidence_level": "HIGH",
+            "focus_state": "ENGINE_UNAVAILABLE" if not busy else "BUSY",
+            "confidence_level": "UNKNOWN",
             "camera_quality": {
-                "status": "GOOD",
-                "face_visible": True,
-                "face_size_ratio": 0.29,
-                "brightness": 128.0,
-                "landmark_quality": 1.0,
-                "user_message": "Optimal lighting and alignment.",
+                "status": "UNAVAILABLE",
+                "face_visible": False,
+                "face_size_ratio": 0.0,
+                "brightness": 0.0,
+                "landmark_quality": 0.0,
+                "user_message": reason,
             },
             "alert": None,
             "session_metrics": {
@@ -291,11 +289,11 @@ class CvService:
                 "face_not_detected_duration": 0.0,
                 "unknown_duration": 0.0,
                 "number_of_distraction_events": 0,
-                "focus_score": 95,
+                "focus_score": None,
             },
-            "fps": 6.0,
-            "latency_ms": 15.0,
-            "baseline_active": True,
+            "fps": 0.0,
+            "latency_ms": 0.0,
+            "baseline_active": False,
             "audio_played": False,
             "busy": busy,
         }

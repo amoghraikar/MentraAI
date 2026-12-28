@@ -49,10 +49,8 @@ if [ -n "${MENTRA_API_URL:-}" ]; then
   echo "→ Injecting MENTRA_API_URL into web build"
   DART_DEFINES+=("--dart-define=MENTRA_API_URL=${MENTRA_API_URL}")
 fi
-if [ -n "${GEMINI_API_KEY:-}" ]; then
-  echo "→ Injecting GEMINI_API_KEY into web build"
-  DART_DEFINES+=("--dart-define=GEMINI_API_KEY=${GEMINI_API_KEY}")
-fi
+# Note: GEMINI_API_KEY stays strictly server-side in api/index.py and is never
+# bundled into the public Flutter web JS output.
 
 echo "→ Compiling Mentra Web Release..."
 if [ ${#DART_DEFINES[@]} -gt 0 ]; then

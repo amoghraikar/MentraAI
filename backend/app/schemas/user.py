@@ -162,7 +162,9 @@ class UserCreate(UserBase):
         """A password must not be built out of the account's own email address."""
         local_part = self.email.split("@", 1)[0].lower()
         if len(local_part) >= 4 and local_part in self.password.lower():
-            raise ValueError("Password must not contain your email address.")
+            raise ValueError(
+                f"Password must not contain '{local_part}' from your email address."
+            )
         return self
 
 

@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: Union[str, None] = None
     OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: Union[str, None] = None
+    GEMINI_MODEL: str = "gemini-flash-lite-latest"
 
     # Local on-device LLM runtime (Ollama)
     LOCAL_LLM_URL: str = "http://127.0.0.1:11434"

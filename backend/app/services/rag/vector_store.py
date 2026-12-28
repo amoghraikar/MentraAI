@@ -24,7 +24,11 @@ from app.services.rag.exceptions import VectorStoreError
 
 logger = logging.getLogger("mentra.rag.vector_store")
 
-DEFAULT_DB_PATH = Path("backend/data/rag_vector_store.db")
+DEFAULT_DB_PATH = (
+    Path("/tmp/rag_vector_store.db")
+    if os.getenv("VERCEL")
+    else Path("backend/data/rag_vector_store.db")
+)
 
 
 @dataclass

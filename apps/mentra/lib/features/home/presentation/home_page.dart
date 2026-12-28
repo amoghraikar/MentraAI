@@ -42,12 +42,14 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _loadData() async {
     try {
-      final sessions = await widget.sessionRepository.getRecentSessions(limit: 5);
-      final stats = await widget.sessionRepository.getSessionStatistics();
+      final results = await Future.wait([
+        widget.sessionRepository.getRecentSessions(limit: 5),
+        widget.sessionRepository.getSessionStatistics(),
+      ]);
       if (!mounted) return;
       setState(() {
-        _recentSessions = sessions;
-        _stats = stats;
+        _recentSessions = results[0] as List<StudySessionRecord>;
+        _stats = results[1] as Map<String, dynamic>;
       });
     } catch (_) {
       if (!mounted) return;
@@ -457,14 +459,14 @@ class _RecentSessionRowState extends State<_RecentSessionRow> {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E2E28) : AppColors.primarySoft,
+                        color: isDark ? AppColors.primarySubtleDark : AppColors.primarySoft,
                         borderRadius: AppRadius.borderSm,
                       ),
                       alignment: Alignment.center,
-                      child: const Icon(
+                      child: Icon(
                         Icons.timer_outlined,
                         size: 16,
-                        color: AppColors.primary,
+                        color: isDark ? AppColors.primaryDark : AppColors.primary,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),

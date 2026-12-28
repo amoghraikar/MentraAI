@@ -32,16 +32,18 @@ class ToneGenerator:
         sample_rate: int = DEFAULT_SAMPLE_RATE,
         volume: float = 0.5,
         attack_ms: float = 15.0,
-        release_ms: float = 25.0,
+        release_ms: float = 35.0,
+        harmonic_mix: float = 0.0,
     ) -> bytes:
-        """Generate 16-bit mono PCM bytes for a pure sine tone with linear attack/release."""
+        """Generate 16-bit mono PCM bytes for a smooth tone with optional warm harmonic."""
         volume = max(0.0, min(1.0, volume))
         num_samples = int(sample_rate * duration_seconds)
         attack_samples = int(sample_rate * (attack_ms / 1000.0))
         release_samples = int(sample_rate * (release_ms / 1000.0))
 
         frames = bytearray()
-        max_amplitude = 32767.0 * volume
+        norm = 1.0 / (1.0 + harmonic_mix)
+        max_amplitude = 32767.0 * volume * norm
 
         for i in range(num_samples):
             t = float(i) / sample_rate
@@ -54,7 +56,11 @@ class ToneGenerator:
             else:
                 envelope = 1.0
 
-            sample_val = int(max_amplitude * envelope * math.sin(2.0 * math.pi * frequency * t))
+            wave_val = math.sin(2.0 * math.pi * frequency * t)
+            if harmonic_mix > 0.0:
+                wave_val += harmonic_mix * math.sin(4.0 * math.pi * frequency * t)
+
+            sample_val = int(max_amplitude * envelope * wave_val)
             # Clamp to 16-bit signed range
             sample_val = max(-32768, min(32767, sample_val))
             frames.extend(struct.pack("<h", sample_val))
@@ -79,89 +85,99 @@ class ToneGenerator:
     @classmethod
     def generate_distraction_tone(
         cls,
-        volume: float = 0.45,
+        volume: float = 0.5,
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> bytes:
-        """Pleasant two-tone ascending chime (E5: 659.25Hz -> A5: 880.0Hz).
+        """Gentle two-cycle ascending alarm chime (E5 -> G#5 -> A5, ~1.3s total).
 
-        Soft, non-jarring reminder to gently nudge attention back to the screen.
+        Long enough to register clearly as a soft alarm without being harsh.
         """
-        # Tone 1: E5 (659.25 Hz) for 90ms
-        tone1 = cls.generate_sine_wave_pcm(
-            frequency=659.25,
-            duration_seconds=0.09,
-            sample_rate=sample_rate,
-            volume=volume * 0.9,
-            attack_ms=10.0,
-            release_ms=15.0,
-        )
-        # Short 20ms pause
-        pause_samples = int(sample_rate * 0.02)
-        silence = bytes(pause_samples * 2)
+        short_gap = bytes(int(sample_rate * 0.05) * 2)
+        cycle_gap = bytes(int(sample_rate * 0.22) * 2)
 
-        # Tone 2: A5 (880.0 Hz) for 140ms
-        tone2 = cls.generate_sine_wave_pcm(
-            frequency=880.0,
+        tone1 = cls.generate_sine_wave_pcm(
+            frequency=659.25,  # E5
             duration_seconds=0.14,
             sample_rate=sample_rate,
+            volume=volume * 0.85,
+            attack_ms=12.0,
+            release_ms=25.0,
+            harmonic_mix=0.15,
+        )
+        tone2 = cls.generate_sine_wave_pcm(
+            frequency=830.61,  # G#5
+            duration_seconds=0.14,
+            sample_rate=sample_rate,
+            volume=volume * 0.92,
+            attack_ms=12.0,
+            release_ms=25.0,
+            harmonic_mix=0.15,
+        )
+        tone3 = cls.generate_sine_wave_pcm(
+            frequency=880.0,  # A5
+            duration_seconds=0.18,
+            sample_rate=sample_rate,
             volume=volume,
-            attack_ms=10.0,
-            release_ms=30.0,
+            attack_ms=12.0,
+            release_ms=40.0,
+            harmonic_mix=0.15,
         )
 
-        combined_pcm = tone1 + silence + tone2
+        cycle = tone1 + short_gap + tone2 + short_gap + tone3
+        combined_pcm = cycle + cycle_gap + cycle
         return cls.generate_wav_bytes(combined_pcm, sample_rate=sample_rate)
 
     @classmethod
     def generate_drowsiness_tone(
         cls,
-        volume: float = 0.65,
+        volume: float = 0.7,
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> bytes:
-        """Urgent, clear two-pulse wake-up alert (C5: 523.25Hz -> G5: 783.99Hz).
+        """Three-cycle pulsing wake-up alarm (C5 -> G5, ~1.75s total).
 
-        Designed to firmly alert and re-energize a student with drooping eyelids.
+        Clear, slightly longer alarm pattern to firmly re-engage attention.
         """
-        # Pulse 1: 523.25 Hz for 130ms
-        pulse1 = cls.generate_sine_wave_pcm(
-            frequency=523.25,
-            duration_seconds=0.13,
-            sample_rate=sample_rate,
-            volume=volume * 0.95,
-            attack_ms=8.0,
-            release_ms=15.0,
-        )
-        # 40ms pause
-        pause_samples = int(sample_rate * 0.04)
-        silence = bytes(pause_samples * 2)
+        pulse_gap = bytes(int(sample_rate * 0.06) * 2)
+        cycle_gap = bytes(int(sample_rate * 0.16) * 2)
 
-        # Pulse 2: 783.99 Hz for 180ms
-        pulse2 = cls.generate_sine_wave_pcm(
-            frequency=783.99,
+        pulse1 = cls.generate_sine_wave_pcm(
+            frequency=523.25,  # C5
             duration_seconds=0.18,
             sample_rate=sample_rate,
-            volume=volume,
-            attack_ms=8.0,
+            volume=volume * 0.92,
+            attack_ms=10.0,
             release_ms=25.0,
+            harmonic_mix=0.2,
+        )
+        pulse2 = cls.generate_sine_wave_pcm(
+            frequency=783.99,  # G5
+            duration_seconds=0.24,
+            sample_rate=sample_rate,
+            volume=volume,
+            attack_ms=10.0,
+            release_ms=35.0,
+            harmonic_mix=0.2,
         )
 
-        combined_pcm = pulse1 + silence + pulse2
+        cycle = pulse1 + pulse_gap + pulse2
+        combined_pcm = cycle + cycle_gap + cycle + cycle_gap + cycle
         return cls.generate_wav_bytes(combined_pcm, sample_rate=sample_rate)
 
     @classmethod
     def generate_simple_beep(
         cls,
         frequency: float = 880.0,
-        duration_seconds: float = 0.18,
-        volume: float = 0.5,
+        duration_seconds: float = 0.45,
+        volume: float = 0.55,
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> bytes:
-        """Generate a single clean sine beep."""
+        """Generate a clean, slightly sustained alert tone."""
         pcm = cls.generate_sine_wave_pcm(
             frequency=frequency,
             duration_seconds=duration_seconds,
             sample_rate=sample_rate,
             volume=volume,
+            harmonic_mix=0.12,
         )
         return cls.generate_wav_bytes(pcm, sample_rate=sample_rate)
 

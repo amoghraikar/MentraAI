@@ -90,3 +90,5 @@ redis_data/
 scratch/
 backend/scratch/
 
+.vercel
+.env*

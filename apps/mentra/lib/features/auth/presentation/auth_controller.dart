@@ -120,6 +120,24 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  Future<void> enterGuestMode() async {
+    _errorMessage = null;
+    _isLoading = false;
+    final guestUser = UserModel(
+      id: 'demo-local-student',
+      email: 'guest@mentra.local',
+      fullName: 'Mentra Guest',
+      isActive: true,
+      createdAt: DateTime.now(),
+    );
+    const guestToken = 'offline-demo-jwt-token';
+    await _authService.tokenStorage.saveToken(guestToken);
+    _currentUser = guestUser;
+    _token = guestToken;
+    _status = AuthStatus.authenticated;
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     await _authService.logout();
     _currentUser = null;

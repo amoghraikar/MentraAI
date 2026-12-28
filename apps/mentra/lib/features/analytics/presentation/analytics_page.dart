@@ -10,6 +10,7 @@ import '../../../shared/widgets/mentra_page_header.dart';
 import '../../../shared/widgets/mentra_progress_bar.dart';
 import '../../../shared/widgets/mentra_section.dart';
 import '../../../shared/widgets/mentra_stat_card.dart';
+import '../../study_session/presentation/session_controller.dart';
 import '../domain/models/analytics_data.dart';
 import '../domain/repositories/analytics_repository.dart';
 
@@ -17,9 +18,11 @@ class AnalyticsPage extends StatefulWidget {
   const AnalyticsPage({
     super.key,
     required this.analyticsRepository,
+    this.sessionController,
   });
 
   final AnalyticsRepository analyticsRepository;
+  final SessionController? sessionController;
 
   @override
   State<AnalyticsPage> createState() => _AnalyticsPageState();
@@ -29,11 +32,152 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   AnalyticsOverviewModel? _data;
   AnalyticsTimeRange _selectedRange = AnalyticsTimeRange.sevenDays;
   bool _isLoading = true;
+  SessionState? _lastSessionState;
 
   @override
   void initState() {
     super.initState();
+    _lastSessionState = widget.sessionController?.state;
+    widget.sessionController?.addListener(_onSessionUpdated);
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant AnalyticsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionController != widget.sessionController) {
+      oldWidget.sessionController?.removeListener(_onSessionUpdated);
+      _lastSessionState = widget.sessionController?.state;
+      widget.sessionController?.addListener(_onSessionUpdated);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.sessionController?.removeListener(_onSessionUpdated);
+    super.dispose();
+  }
+
+  void _onSessionUpdated() {
+    if (!mounted) return;
+    final currentState = widget.sessionController?.state;
+    // Re-fetch persisted analytics from backend whenever a session completes
+    if (_lastSessionState != currentState &&
+        (currentState == SessionState.completed ||
+            (currentState == SessionState.idle &&
+                _lastSessionState == SessionState.completed))) {
+      _lastSessionState = currentState;
+      _loadData();
+      return;
+    }
+    _lastSessionState = currentState;
+    if (currentState == SessionState.active ||
+        currentState == SessionState.paused) {
+      setState(() {});
+    }
+  }
+
+  AnalyticsOverviewModel? _mergeLiveSession(AnalyticsOverviewModel? base) {
+    final ctrl = widget.sessionController;
+    if (ctrl == null ||
+        (ctrl.state != SessionState.active &&
+            ctrl.state != SessionState.paused)) {
+      return base;
+    }
+
+    final liveMins = (ctrl.elapsedSeconds / 60).floor();
+    final liveDistractions = ctrl.distractionsCount;
+    final liveFocus = ctrl.focusScore;
+    final phoneCount = ctrl.phoneDetectedDuration > 0
+        ? (ctrl.phoneDetectedDuration / 5).ceil()
+        : 0;
+    final lookCount = ctrl.lookingAwayDuration > 0
+        ? (ctrl.lookingAwayDuration / 5).ceil()
+        : 0;
+    final drowsyCount = ctrl.possibleDrowsinessDuration > 0
+        ? (ctrl.possibleDrowsinessDuration / 5).ceil()
+        : 0;
+
+    final baseSessions = base?.totalSessionsCount ?? 0;
+    final totalSessions = baseSessions + 1;
+    final totalMins = (base?.totalStudyMinutes ?? 0) + liveMins;
+    final totalDistractions =
+        (base?.totalDistractionsCount ?? 0) + liveDistractions;
+    final avgFocus = baseSessions > 0
+        ? (((base!.averageFocusScore * baseSessions) + liveFocus) /
+                totalSessions)
+            .round()
+        : liveFocus;
+    final hours = totalMins ~/ 60;
+    final mins = totalMins % 60;
+
+    final existingBreakdown = base?.distractionBreakdown ?? const [];
+    int findBaseCount(String keyword) {
+      for (final item in existingBreakdown) {
+        if (item.category.toLowerCase().contains(keyword)) return item.count;
+      }
+      return 0;
+    }
+
+    final pTotal = findBaseCount('phone') + phoneCount;
+    final lTotal = findBaseCount('looking') + lookCount;
+    final dTotal = findBaseCount('drowsi') + findBaseCount('fatigue') + drowsyCount;
+    final sumEvents = pTotal + lTotal + dTotal;
+
+    final mergedBreakdown = [
+      DistractionBreakdownItemModel(
+        category: 'Phone / Device Use',
+        count: pTotal,
+        percentage: sumEvents > 0 ? ((pTotal / sumEvents) * 100).round() : 0,
+        trendLabel: '$pTotal events',
+      ),
+      DistractionBreakdownItemModel(
+        category: 'Looking Away / Head Turn',
+        count: lTotal,
+        percentage: sumEvents > 0 ? ((lTotal / sumEvents) * 100).round() : 0,
+        trendLabel: '$lTotal events',
+      ),
+      DistractionBreakdownItemModel(
+        category: 'Drowsiness / Eye Closure',
+        count: dTotal,
+        percentage: sumEvents > 0 ? ((dTotal / sumEvents) * 100).round() : 0,
+        trendLabel: '$dTotal events',
+      ),
+    ];
+
+    return AnalyticsOverviewModel(
+      timeRange: _selectedRange.apiValue,
+      totalStudyMinutes: totalMins,
+      totalStudyTimeFormatted: '${hours}h ${mins}m',
+      totalSessionsCount: totalSessions,
+      completedSessionsCount: base?.completedSessionsCount ?? 0,
+      averageSessionDurationMinutes:
+          totalSessions > 0 ? (totalMins / totalSessions).round() : 0,
+      longestSessionMinutes:
+          liveMins > (base?.longestSessionMinutes ?? 0)
+              ? liveMins
+              : (base?.longestSessionMinutes ?? 0),
+      averageFocusScore: avgFocus,
+      totalDistractionsCount: totalDistractions,
+      dailyTrends: base?.dailyTrends ?? const [],
+      distractionBreakdown: mergedBreakdown,
+      subjectDistribution: base?.subjectDistribution ?? const [],
+      goalsSummary: base?.goalsSummary ??
+          const GoalAnalyticsModel(
+            totalGoals: 0,
+            completedGoals: 0,
+            activeGoals: 0,
+            completionRatePercent: 0,
+          ),
+      streakSummary: base?.streakSummary ??
+          const StudyStreakModel(
+            currentStreakDays: 0,
+            longestStreakDays: 0,
+            studyDaysCount: 0,
+            activeDaysPercent: 0,
+          ),
+      aiInsight: base?.aiInsight,
+    );
   }
 
   Future<void> _loadData() async {
@@ -73,7 +217,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       );
     }
 
-    final data = _data;
+    final data = _mergeLiveSession(_data);
+    final isLive = widget.sessionController?.state == SessionState.active;
     final hasData = data != null && data.hasData;
 
     return SingleChildScrollView(
@@ -90,10 +235,27 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   subtitle: 'Study behavior, attention telemetry, subject allocation, and verified insights',
                 ),
               ),
-              // Time-Range Switcher (Notion-style segmented control)
-              Container(
+              // Live badge + Refresh + Time-Range Switcher
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isLive) ...[
+                    const MentraBadge(
+                      label: 'LIVE',
+                      variant: MentraBadgeVariant.success,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                  IconButton(
+                    tooltip: 'Refresh live analytics',
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    color: theme.colorScheme.onSurfaceVariant,
+                    onPressed: _isLoading ? null : _loadData,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Container(
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF232321) : const Color(0xFFF7F7F5),
+                  color: isDark ? AppColors.darkSurface : const Color(0xFFF7F7F5),
                   borderRadius: AppRadius.borderMd,
                   border: Border.all(
                     color: theme.dividerColor,
@@ -138,6 +300,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     );
                   }).toList(),
                 ),
+              ),
+                ],
               ),
             ],
           ),

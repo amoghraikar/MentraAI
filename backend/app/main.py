@@ -2,8 +2,11 @@ import asyncio
 from contextlib import asynccontextmanager
 import logging
 from typing import Optional
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
 
 from app.api.v1.endpoints.health import HealthResponse
@@ -36,19 +39,23 @@ async def _warmup_local_llm() -> None:
 async def lifespan(app: FastAPI):
     # Ensure database tables exist with a clean schema
     Base.metadata.create_all(bind=engine)
-    try:
-        with engine.connect() as conn:
-            for col, col_def in [
-                ("conversation_id", "VARCHAR(36) REFERENCES conversations(id) ON DELETE CASCADE"),
-                ("role", "VARCHAR(20) DEFAULT 'user' NOT NULL"),
-            ]:
-                try:
-                    conn.execute(text(f"ALTER TABLE coach_messages ADD COLUMN {col} {col_def}"))
-                    conn.commit()
-                except Exception:
-                    pass
-    except Exception:
-        pass
+    # Run legacy ALTER TABLE migrations only against existing SQLite dev DBs
+    if engine.dialect.name == "sqlite":
+        try:
+            with engine.connect() as conn:
+                existing_cols = {
+                    row[1]
+                    for row in conn.execute(text("PRAGMA table_info(coach_messages)")).fetchall()
+                }
+                for col, col_def in [
+                    ("conversation_id", "VARCHAR(36) REFERENCES conversations(id) ON DELETE CASCADE"),
+                    ("role", "VARCHAR(20) DEFAULT 'user' NOT NULL"),
+                ]:
+                    if existing_cols and col not in existing_cols:
+                        conn.execute(text(f"ALTER TABLE coach_messages ADD COLUMN {col} {col_def}"))
+                        conn.commit()
+        except Exception:
+            pass
     logger.info("Database schema initialized.")
 
     # Report the accounts that actually exist. Mentra never invents accounts or
@@ -98,7 +105,47 @@ cors_kwargs = {
 if settings.CORS_ORIGIN_REGEX:
     cors_kwargs["allow_origin_regex"] = settings.CORS_ORIGIN_REGEX
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(CORSMiddleware, **cors_kwargs)
+
+
+def _humanize_validation_error(err: dict) -> str:
+    msg = str(err.get("msg", "Invalid value."))
+    if msg.startswith("Value error, "):
+        msg = msg[len("Value error, "):]
+
+    loc = err.get("loc") or []
+    field = str(loc[-1]).replace("_", " ").capitalize() if loc and loc[-1] != "body" else ""
+    err_type = err.get("type", "")
+    ctx = err.get("ctx") or {}
+
+    if err_type == "string_too_short" and "min_length" in ctx:
+        return f"{field or 'This field'} must be at least {ctx['min_length']} characters."
+    if err_type == "string_too_long" and "max_length" in ctx:
+        return f"{field or 'This field'} must be at most {ctx['max_length']} characters."
+    if err_type == "missing":
+        return f"{field or 'This field'} is required."
+    if field and msg.startswith("String "):
+        return f"{field} {msg[len('String '):]}"
+    if field and "valid email" in msg.lower():
+        return "Please enter a valid email address."
+    return msg
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    formatted = []
+    for err in exc.errors():
+        item = dict(err)
+        item["msg"] = _humanize_validation_error(item)
+        # Drop non-JSON-serializable exception objects from ctx if present
+        if "ctx" in item and isinstance(item["ctx"], dict):
+            item["ctx"] = {
+                k: (str(v) if isinstance(v, Exception) else v)
+                for k, v in item["ctx"].items()
+            }
+        formatted.append(item)
+    return JSONResponse(status_code=422, content={"detail": formatted})
 
 
 @app.get("/health", response_model=HealthResponse, tags=["health"])

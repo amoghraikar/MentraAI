@@ -19,7 +19,7 @@ class DailyFocusMetricModel {
 
   factory DailyFocusMetricModel.fromJson(Map<String, dynamic> json) {
     return DailyFocusMetricModel(
-      dateKey: json['date_key'] as String? ?? '',
+      dateKey: json['date'] as String? ?? json['date_key'] as String? ?? '',
       dayLabel: json['day_label'] as String? ?? '',
       studyMinutes: (json['study_minutes'] as num?)?.toInt() ?? 0,
       focusScore: (json['focus_score'] as num?)?.toInt() ?? 0,
@@ -44,7 +44,9 @@ class DistractionBreakdownItemModel {
 
   factory DistractionBreakdownItemModel.fromJson(Map<String, dynamic> json) {
     return DistractionBreakdownItemModel(
-      category: json['category'] as String? ?? 'General Interruption',
+      category: json['name'] as String? ??
+          json['category'] as String? ??
+          'General Interruption',
       count: (json['count'] as num?)?.toInt() ?? 0,
       percentage: (json['percentage'] as num?)?.toInt() ?? 0,
       trendLabel: json['trend_label'] as String? ?? 'Steady',
@@ -70,8 +72,10 @@ class SubjectStudyDistributionModel {
   factory SubjectStudyDistributionModel.fromJson(Map<String, dynamic> json) {
     return SubjectStudyDistributionModel(
       subjectId: json['subject_id'] as String?,
-      title: json['title'] as String? ?? 'Uncategorized',
-      colorHex: json['color_hex'] as String? ?? '#6366F1',
+      title: json['subject_title'] as String? ??
+          json['title'] as String? ??
+          'Uncategorized',
+      colorHex: json['color_hex'] as String? ?? '#2383E2',
       totalMinutes: (json['total_minutes'] as num?)?.toInt() ?? 0,
       sessionsCount: (json['sessions_count'] as num?)?.toInt() ?? 0,
       percentage: (json['percentage'] as num?)?.toInt() ?? 0,
@@ -104,11 +108,15 @@ class GoalAnalyticsModel {
   });
 
   factory GoalAnalyticsModel.fromJson(Map<String, dynamic> json) {
+    final completed = (json['completed_goals'] as num?)?.toInt() ?? 0;
+    final active = (json['active_goals'] as num?)?.toInt() ?? 0;
     return GoalAnalyticsModel(
-      totalGoals: (json['total_goals'] as num?)?.toInt() ?? 0,
-      completedGoals: (json['completed_goals'] as num?)?.toInt() ?? 0,
-      activeGoals: (json['active_goals'] as num?)?.toInt() ?? 0,
-      completionRatePercent: (json['completion_rate_percent'] as num?)?.toInt() ?? 0,
+      totalGoals: (json['total_goals'] as num?)?.toInt() ?? (completed + active),
+      completedGoals: completed,
+      activeGoals: active,
+      completionRatePercent: (json['completion_rate_percentage'] as num?)?.toInt() ??
+          (json['completion_rate_percent'] as num?)?.toInt() ??
+          0,
     );
   }
 
@@ -126,12 +134,16 @@ class StudyStreakModel {
     required this.activeDaysPercent,
   });
 
-  factory StudyStreakModel.fromJson(Map<String, dynamic> json) {
+  factory StudyStreakModel.fromJson(Map<String, dynamic> json, {int? consistencyScore}) {
     return StudyStreakModel(
       currentStreakDays: (json['current_streak_days'] as num?)?.toInt() ?? 0,
       longestStreakDays: (json['longest_streak_days'] as num?)?.toInt() ?? 0,
-      studyDaysCount: (json['study_days_count'] as num?)?.toInt() ?? 0,
-      activeDaysPercent: (json['active_days_percent'] as num?)?.toInt() ?? 0,
+      studyDaysCount: (json['total_study_days'] as num?)?.toInt() ??
+          (json['study_days_count'] as num?)?.toInt() ??
+          0,
+      activeDaysPercent: consistencyScore ??
+          (json['active_days_percent'] as num?)?.toInt() ??
+          0,
     );
   }
 
@@ -151,10 +163,16 @@ class AnalyticsAiInsightModel {
 
   factory AnalyticsAiInsightModel.fromJson(Map<String, dynamic> json) {
     return AnalyticsAiInsightModel(
-      type: json['type'] as String? ?? 'general',
-      insight: json['insight'] as String? ?? '',
-      suggestedAction: json['suggested_action'] as String?,
-      isActionable: json['is_actionable'] as bool? ?? false,
+      type: json['category'] as String? ?? json['type'] as String? ?? 'general',
+      insight: json['summary'] as String? ??
+          json['insight'] as String? ??
+          json['title'] as String? ??
+          '',
+      suggestedAction: json['action_recommendation'] as String? ??
+          json['suggested_action'] as String?,
+      isActionable: (json['action_recommendation'] != null &&
+              json['action_recommendation'].toString().isNotEmpty) ||
+          (json['is_actionable'] as bool? ?? false),
     );
   }
 
@@ -196,8 +214,9 @@ class AnalyticsOverviewModel {
         .map((e) => SubjectStudyDistributionModel.fromJson(e as Map<String, dynamic>))
         .toList();
 
-    final goalsSummary = json['goals_summary'] != null
-        ? GoalAnalyticsModel.fromJson(json['goals_summary'] as Map<String, dynamic>)
+    final rawGoals = json['goal_summary'] ?? json['goals_summary'];
+    final goalsSummary = rawGoals is Map<String, dynamic>
+        ? GoalAnalyticsModel.fromJson(rawGoals)
         : const GoalAnalyticsModel(
             totalGoals: 0,
             completedGoals: 0,
@@ -205,18 +224,28 @@ class AnalyticsOverviewModel {
             completionRatePercent: 0,
           );
 
+    final consistencyScore = (json['consistency_score'] as num?)?.toInt();
     final streakSummary = json['streak_summary'] != null
-        ? StudyStreakModel.fromJson(json['streak_summary'] as Map<String, dynamic>)
-        : const StudyStreakModel(
+        ? StudyStreakModel.fromJson(
+            json['streak_summary'] as Map<String, dynamic>,
+            consistencyScore: consistencyScore,
+          )
+        : StudyStreakModel(
             currentStreakDays: 0,
             longestStreakDays: 0,
             studyDaysCount: 0,
-            activeDaysPercent: 0,
+            activeDaysPercent: consistencyScore ?? 0,
           );
 
-    final aiInsight = json['ai_insight'] != null
-        ? AnalyticsAiInsightModel.fromJson(json['ai_insight'] as Map<String, dynamic>)
-        : null;
+    AnalyticsAiInsightModel? aiInsight;
+    if (json['ai_insight'] is Map<String, dynamic>) {
+      aiInsight = AnalyticsAiInsightModel.fromJson(json['ai_insight'] as Map<String, dynamic>);
+    } else if (json['ai_insights'] is List && (json['ai_insights'] as List).isNotEmpty) {
+      final first = (json['ai_insights'] as List).first;
+      if (first is Map<String, dynamic>) {
+        aiInsight = AnalyticsAiInsightModel.fromJson(first);
+      }
+    }
 
     return AnalyticsOverviewModel(
       timeRange: json['time_range'] as String? ?? '7d',

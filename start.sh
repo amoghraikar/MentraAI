@@ -19,9 +19,22 @@ echo ""
 echo "🔍 [1/4] Checking Local Neural LLM Runtime (Ollama)..."
 if ! curl -s http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
   echo "⚠️  Ollama is not running. Attempting to start Ollama..."
-  if command -v ollama >/dev/null 2>&1; then
+  if [ "$(uname -s)" = "Darwin" ] && [ -d "/Applications/Ollama.app" ]; then
+    open -a Ollama >/dev/null 2>&1 || true
+    for i in {1..20}; do
+      if curl -s http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.5
+    done
+  elif command -v ollama >/dev/null 2>&1; then
     ollama serve >/dev/null 2>&1 &
-    sleep 2
+    for i in {1..16}; do
+      if curl -s http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.5
+    done
   else
     echo "ℹ️  Ollama CLI not detected. Mentra will use autonomous On-Device Academic Engine."
   fi

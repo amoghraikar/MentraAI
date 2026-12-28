@@ -116,9 +116,9 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         },
       ),
       CommandItem(
-        title: 'Study & Coursework',
+        title: 'Subjects',
         subtitle: 'Curriculum subjects, topics, and checkpoints',
-        icon: Icons.auto_stories_outlined,
+        icon: Icons.folder_outlined,
         category: 'Workspace',
         onSelected: () {
           Navigator.of(context).pop();

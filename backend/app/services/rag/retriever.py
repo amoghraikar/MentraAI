@@ -53,6 +53,10 @@ class SemanticRetriever:
         effective_top_k = top_k if top_k is not None else self.default_top_k
         effective_threshold = threshold if threshold is not None else self.default_threshold
 
+        # Fast path: skip query embedding when no document chunks are indexed
+        if self.vector_store.count_chunks() == 0:
+            return []
+
         # 1. Embed query locally
         query_vector = self.embeddings.embed_text(clean_query)
 
@@ -85,6 +89,10 @@ class SemanticRetriever:
         clean_query = query.strip()
         effective_top_k = top_k if top_k is not None else self.default_top_k
         effective_threshold = threshold if threshold is not None else self.default_threshold
+
+        # Fast path: skip query embedding when no document chunks are indexed
+        if self.vector_store.count_chunks() == 0:
+            return []
 
         query_vector = await self.embeddings.aembed_text(clean_query)
         results = self.vector_store.search(

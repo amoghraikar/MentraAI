@@ -35,13 +35,13 @@ class MentraBadge extends StatelessWidget {
 
     switch (variant) {
       case MentraBadgeVariant.primary:
-        bg = isDark ? const Color(0xFF1E2E28) : AppColors.primarySoft;
+        bg = isDark ? AppColors.primarySubtleDark : AppColors.primarySoft;
         fg = isDark ? AppColors.primaryDark : AppColors.primary;
         border = isDark ? const Color(0xFF2B4D40) : const Color(0xFFC7E2D7);
         break;
       case MentraBadgeVariant.success:
         bg = isDark ? const Color(0xFF1B2E24) : AppColors.successSubtle;
-        fg = isDark ? const Color(0xFF65B99A) : AppColors.success;
+        fg = isDark ? const Color(0xFF5FA87E) : AppColors.success;
         border = isDark ? const Color(0xFF284838) : const Color(0xFFC8E6D6);
         break;
       case MentraBadgeVariant.warning:
@@ -55,7 +55,7 @@ class MentraBadge extends StatelessWidget {
         border = isDark ? const Color(0xFF5A2C2C) : const Color(0xFFF7C8C8);
         break;
       case MentraBadgeVariant.neutral:
-        bg = isDark ? const Color(0xFF232321) : const Color(0xFFF2F2F0);
+        bg = isDark ? AppColors.darkSurface : const Color(0xFFF2F2F0);
         fg = theme.colorScheme.onSurfaceVariant;
         border = theme.dividerColor;
         break;

@@ -1,68 +1,70 @@
 import 'package:flutter/material.dart';
 
 /// Semantic design colors for Mentra Workspace.
-/// Notion-inspired calm, editorial palette with Mentra-native green identity.
+/// Minimal, calm Notion-inspired neutral palette with restrained blue accents.
 abstract class AppColors {
-  // Mentra Native Primary Palette (Section 7)
-  static const Color primary = Color(0xFF2B6F5A);        // Mentra Green
-  static const Color primaryHover = Color(0xFF245C4B);   // Primary Hover
-  static const Color primarySoft = Color(0xFFE4F1EC);    // Primary Soft / Sage tint
-  static const Color primaryDark = Color(0xFF65B99A);    // Mentra Accent for Dark Mode
-  static const Color primarySubtle = Color(0xFFE4F1EC);
-  static const Color primarySubtleDark = Color(0xFF1E2E28);
+  // Primary Accent Palette (Calm Muted Blue — Notion aesthetic)
+  static const Color primary = Color(0xFF2383E2);         // Notion Blue (Light Mode)
+  static const Color primaryHover = Color(0xFF1B6EC2);    // Primary Hover
+  static const Color primarySoft = Color(0xFFEAF3FC);     // Subtle blue tint
+  static const Color primaryDark = Color(0xFF529CCA);     // Calm Muted Blue (Dark Mode)
+  static const Color primaryDarkHover = Color(0xFF4289B5);
+  static const Color primarySubtle = Color(0xFFEAF3FC);
+  static const Color primarySubtleDark = Color(0xFF1C2B38);
+  static const Color primaryBorderDark = Color(0xFF2A4256);
 
   // Brand Legacy Compatibility Aliases
-  static const Color brandPine = Color(0xFF1F3D33);
-  static const Color brandForest = Color(0xFF2B6F5A);
-  static const Color brandSage = Color(0xFF65B99A);
-  static const Color brandSteel = Color(0xFF8E9FA1);
-  static const Color brandCream = Color(0xFFFBFBFA);
+  static const Color brandPine = Color(0xFF1B4F7A);
+  static const Color brandForest = Color(0xFF2383E2);
+  static const Color brandSage = Color(0xFF529CCA);
+  static const Color brandSteel = Color(0xFF8B949E);
+  static const Color brandCream = Color(0xFFF7F6F3);
 
-  // Status & Telemetry Accents
-  static const Color success = Color(0xFF2E7D52);        // Semantic Success & Focused
-  static const Color successSubtle = Color(0xFFEAF5EF);
-  static const Color warning = Color(0xFFC47A19);        // Warning / Possible distraction
-  static const Color warningSubtle = Color(0xFFFDF6EC);
-  static const Color error = Color(0xFFD64545);          // Error / Distracted
-  static const Color errorSubtle = Color(0xFFFDF0F0);
-  static const Color info = Color(0xFF3B82F6);           // Informational Blue
-  static const Color infoSubtle = Color(0xFFEFF6FF);
+  // Status & Telemetry Accents (Soft, restrained Notion tones)
+  static const Color success = Color(0xFF448361);         // Muted Sage Green
+  static const Color successSubtle = Color(0xFFEDF3EC);
+  static const Color warning = Color(0xFFCB912F);         // Warm Amber
+  static const Color warningSubtle = Color(0xFFFBF3DB);
+  static const Color error = Color(0xFFD44C47);           // Muted Coral Red
+  static const Color errorSubtle = Color(0xFFFDEBEC);
+  static const Color info = Color(0xFF2383E2);            // Informational Blue
+  static const Color infoSubtle = Color(0xFFEAF3FC);
 
   // Special Feature Accents
-  static const Color focusAccent = Color(0xFF2B6F5A);    // Focus state accent
-  static const Color aiAccent = Color(0xFF5E5CE6);       // Subtle purple/indigo for AI
-  static const Color aiAccentSubtle = Color(0xFFF1F0FD);
-  static const Color aiAccentDark = Color(0xFF7A78FF);
-  static const Color accent = Color(0xFF65B99A);
-  static const Color accentSubtle = Color(0xFFE4F1EC);
+  static const Color focusAccent = Color(0xFF2383E2);     // Focus state accent
+  static const Color aiAccent = Color(0xFF6E62E5);        // Subtle indigo for AI
+  static const Color aiAccentSubtle = Color(0xFFF3F2FD);
+  static const Color aiAccentDark = Color(0xFF9189F0);
+  static const Color accent = Color(0xFF529CCA);
+  static const Color accentSubtle = Color(0xFFEAF3FC);
 
-  // Light Palette (Warm Notion Workspace)
-  static const Color lightCanvas = Color(0xFFFBFBFA);    // Workspace background
-  static const Color lightBackground = Color(0xFFFFFFFF);// Clean white base
-  static const Color lightSurface = Color(0xFFF7F7F5);   // Surface background
-  static const Color lightSidebar = Color(0xFFF7F7F5);   // Compact light sidebar
-  static const Color lightCard = Color(0xFFFFFFFF);      // Card background
-  static const Color lightBorder = Color(0xFFE6E4E0);    // Restrained 1px border
-  static const Color lightBorderStrong = Color(0xFFD2D0CB);
-  static const Color lightBorderSubtle = Color(0xFFEFEFEA);
-  static const Color lightHover = Color(0xFFEFEFEA);     // Subtle hover state
-  static const Color lightTextPrimary = Color(0xFF1F1F1D);// Warm off-black primary text
-  static const Color lightTextSecondary = Color(0xFF6B6963);// Balanced secondary text
-  static const Color lightTextMuted = Color(0xFF9B9891); // Muted metadata text
+  // Light Palette (Clean Notion Paper)
+  static const Color lightCanvas = Color(0xFFFFFFFF);     // Workspace background
+  static const Color lightBackground = Color(0xFFFFFFFF); // Clean white base
+  static const Color lightSurface = Color(0xFFF7F6F3);    // Warm off-white surface
+  static const Color lightSidebar = Color(0xFFF7F6F3);    // Calm Notion sidebar
+  static const Color lightCard = Color(0xFFFFFFFF);       // Card background
+  static const Color lightBorder = Color(0xFFE9E9E7);     // Hairline 1px border
+  static const Color lightBorderStrong = Color(0xFFD6D6D3);
+  static const Color lightBorderSubtle = Color(0xFFF1F1EF);
+  static const Color lightHover = Color(0xFFEFEFED);      // Subtle hover state
+  static const Color lightTextPrimary = Color(0xFF37352F);// Warm charcoal ink
+  static const Color lightTextSecondary = Color(0xFF6F6E69);// Balanced secondary ink
+  static const Color lightTextMuted = Color(0xFF9B9A97);  // Muted metadata text
 
-  // Dark Palette (Editorial Dark Workspace)
-  static const Color darkCanvas = Color(0xFF191918);     // Dark background
-  static const Color darkSurface = Color(0xFF232321);    // Dark surface
-  static const Color darkElevated = Color(0xFF292927);   // Elevated panel
-  static const Color darkSidebar = Color(0xFF1E1E1D);    // Compact dark sidebar
-  static const Color darkCard = Color(0xFF232321);       // Dark card
-  static const Color darkBorder = Color(0xFF373632);     // Subtle dark border
-  static const Color darkBorderStrong = Color(0xFF484742);
-  static const Color darkBorderSubtle = Color(0xFF2C2C29);
-  static const Color darkHover = Color(0xFF292927);      // Subtle dark hover
-  static const Color darkTextPrimary = Color(0xFFF5F5F3);// Off-white primary text
-  static const Color darkTextSecondary = Color(0xFFA8A69F);// Secondary text
-  static const Color darkTextMuted = Color(0xFF787670);  // Muted text
+  // Dark Palette (Calm Notion Neutral Charcoal)
+  static const Color darkCanvas = Color(0xFF191919);      // Dark workspace
+  static const Color darkSurface = Color(0xFF252525);     // Soft dark surface
+  static const Color darkElevated = Color(0xFF2F2F2F);    // Elevated panel
+  static const Color darkSidebar = Color(0xFF202020);     // Subtle dark sidebar
+  static const Color darkCard = Color(0xFF252525);        // Dark card
+  static const Color darkBorder = Color(0xFF333333);      // Restrained hairline border
+  static const Color darkBorderStrong = Color(0xFF454545);
+  static const Color darkBorderSubtle = Color(0xFF2A2A2A);
+  static const Color darkHover = Color(0xFF2F2F2F);       // Subtle dark hover
+  static const Color darkTextPrimary = Color(0xFFEBEBEA); // Soft off-white primary text
+  static const Color darkTextSecondary = Color(0xFF9B9A97);// Balanced muted text
+  static const Color darkTextMuted = Color(0xFF6F6E69);   // Quiet metadata text
 
   // Convenient standard aliases
   static const Color border = lightBorder;

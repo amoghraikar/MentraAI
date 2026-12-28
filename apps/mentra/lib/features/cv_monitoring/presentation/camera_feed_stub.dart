@@ -20,6 +20,7 @@ class CameraFeedWebHelper {
   static Future<void> pauseMonitoring() async {}
   static Future<void> resumeMonitoring() async {}
   static Future<void> resetSession() async {}
+  static void playAlertAlarm({bool isUrgent = false}) {}
 }
 
 /// Stub camera feed widget for non-web / testing environments

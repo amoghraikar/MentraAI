@@ -22,8 +22,18 @@ class PhoneDetector:
     CELL_PHONE_CLASS_ID = 67  # COCO dataset class index for cell phone
     HANDHELD_DEVICE_CLASSES = [67, 65]  # cell phone (67) and remote / handheld device (65)
 
-    def __init__(self, model_path: str = "yolov8n.pt", min_confidence: float = 0.25) -> None:
+    def __init__(
+        self,
+        model_path: str = "yolov8n.pt",
+        min_confidence: float = 0.25,
+        imgsz: int = 320,
+        detect_every_n_frames: int = 2,
+    ) -> None:
         self.min_confidence = min_confidence
+        self.imgsz = imgsz
+        self.detect_every_n_frames = max(1, detect_every_n_frames)
+        self._frame_counter = 0
+        self._last_result = PhoneResult(detected=False, confidence=0.0, available=False)
         self.model = None
         self.available = False
 
@@ -62,18 +72,28 @@ class PhoneDetector:
         if not self.available or self.model is None or frame is None or frame.size == 0:
             return PhoneResult(detected=False, confidence=0.0, available=self.available)
 
+        # Skip alternate frames and reuse cached result for low CPU latency
+        self._frame_counter += 1
+        if (
+            self.detect_every_n_frames > 1
+            and (self._frame_counter - 1) % self.detect_every_n_frames != 0
+        ):
+            return self._last_result
+
         h, w = frame.shape[:2]
         try:
-            # Predict for cell phone and handheld devices
+            # Predict at 320px (matches webcam frame size; ~3-4x faster on CPU)
             results = self.model.predict(
                 frame,
                 classes=self.HANDHELD_DEVICE_CLASSES,
                 conf=self.min_confidence,
+                imgsz=self.imgsz,
                 verbose=False,
             )
 
             if not results or len(results) == 0 or len(results[0].boxes) == 0:
-                return PhoneResult(detected=False, confidence=0.0, available=True)
+                self._last_result = PhoneResult(detected=False, confidence=0.0, available=True)
+                return self._last_result
 
             boxes = results[0].boxes
             best_conf = 0.0
@@ -92,12 +112,13 @@ class PhoneDetector:
                         round(xyxy[3] / h, 4),
                     ]
 
-            return PhoneResult(
+            self._last_result = PhoneResult(
                 detected=True,
                 confidence=round(best_conf, 3),
                 bounding_box=best_bbox,
                 available=True,
             )
+            return self._last_result
         except Exception as e:
             logger.debug("Error during phone inference: %s", e)
             return PhoneResult(detected=False, confidence=0.0, available=self.available)
